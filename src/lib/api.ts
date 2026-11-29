@@ -1,16 +1,27 @@
 function getStoredPiHeaders(): Record<string, string> {
   if (typeof window === 'undefined') return {};
+  const out: Record<string, string> = {};
+  const runtime = window.__IFIOK_RUNTIME_PI_AUTH;
+  if (runtime?.sessionToken) out.Authorization = `Bearer ${runtime.sessionToken}`;
+  if (runtime?.accessToken) out['x-pi-access-token'] = runtime.accessToken;
+
   try {
     const raw = window.localStorage.getItem('pi_auth') || window.localStorage.getItem('ifiok_pi_auth');
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as { accessToken?: string; sessionToken?: string };
-    const out: Record<string, string> = {};
-    if (parsed.sessionToken) out.Authorization = `Bearer ${parsed.sessionToken}`;
-    if (parsed.accessToken) out['x-pi-access-token'] = parsed.accessToken;
-    return out;
+    if (raw) {
+      const parsed = JSON.parse(raw) as { accessToken?: string; sessionToken?: string };
+      if (!out.Authorization && parsed.sessionToken) out.Authorization = `Bearer ${parsed.sessionToken}`;
+      if (!out['x-pi-access-token'] && parsed.accessToken) out['x-pi-access-token'] = parsed.accessToken;
+    }
+    if (!out['x-pi-access-token']) {
+      const fallbackToken = window.__PI_ACCESS_TOKEN || window.localStorage.getItem('pi_access_token') || '';
+      if (fallbackToken) out['x-pi-access-token'] = fallbackToken;
+    }
   } catch {
-    return {};
+    if (!out['x-pi-access-token'] && window.__PI_ACCESS_TOKEN) {
+      out['x-pi-access-token'] = window.__PI_ACCESS_TOKEN;
+    }
   }
+  return out;
 }
 
 export async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {

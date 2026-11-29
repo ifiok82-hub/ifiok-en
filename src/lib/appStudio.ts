@@ -12,6 +12,13 @@ declare global {
   interface Window {
     __PI_ACCESS_TOKEN?: string;
     __PI_USER?: AppStudioPiUser | null;
+    __IFIOK_RUNTIME_PI_AUTH?: {
+      username: string;
+      uid: string;
+      accessToken: string;
+      sessionToken?: string;
+      connectedAt: string;
+    } | null;
     piAccessToken?: string;
   }
 }
@@ -49,6 +56,7 @@ export function clearCachedPiStorage(): void {
     window.localStorage.removeItem('ifiok_pi_auth');
     delete window.__PI_ACCESS_TOKEN;
     delete window.__PI_USER;
+    delete window.__IFIOK_RUNTIME_PI_AUTH;
     delete window.piAccessToken;
   } catch {
     // Ignore storage restriction
@@ -288,7 +296,12 @@ let bridgeCacheCleared = false;
 export function initAppStudioBridge(): () => void {
   if (typeof window === 'undefined') return () => undefined;
   getAppStudioSession();
-  if (isAppStudioEnvironment() && !bridgeCacheCleared) {
+  if (
+    isAppStudioEnvironment() &&
+    !bridgeCacheCleared &&
+    !window.__IFIOK_RUNTIME_PI_AUTH &&
+    !window.__PI_ACCESS_TOKEN
+  ) {
     bridgeCacheCleared = true;
     clearCachedPiStorage();
   }

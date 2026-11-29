@@ -3,6 +3,7 @@ import {
   getPiApiKey,
   PI_TESTNET_API_BASE,
   readJsonBody,
+  resolveExpectedCompletionAmount,
   sendJson,
   signUnlockToken,
   validateU2ATestnetPayment,
@@ -46,7 +47,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 9500);
   try {
     const completeRes = await fetch(
       `${PI_TESTNET_API_BASE}/payments/${encodeURIComponent(paymentId)}/complete`,
@@ -85,7 +86,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
             (inspected.status?.transaction_verified || inspected.transaction?.verified)
         );
         if (alreadyVerified && (!inspected.transaction?.txid || inspected.transaction.txid === txid)) {
-          const check = validateU2ATestnetPayment(inspected, paymentId);
+          const amountCheck = resolveExpectedCompletionAmount(body, inspected);
+          if (amountCheck.ok === false) {
+            return sendJson(res, amountCheck.statusCode, { success: false, ok: false, error: amountCheck.error });
+          }
+          const check = validateU2ATestnetPayment(inspected, paymentId, amountCheck.expectedAmountPi);
           if (check.valid === false) {
             return sendJson(res, check.statusCode, { success: false, ok: false, error: check.error });
           }
@@ -130,7 +135,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       });
     }
 
-    const postCheck = validateU2ATestnetPayment(completedJson, paymentId);
+    const amountCheck = resolveExpectedCompletionAmount(body, completedJson);
+    if (amountCheck.ok === false) {
+      return sendJson(res, amountCheck.statusCode, { success: false, ok: false, error: amountCheck.error });
+    }
+    const postCheck = validateU2ATestnetPayment(completedJson, paymentId, amountCheck.expectedAmountPi);
     if (postCheck.valid === false) {
       return sendJson(res, postCheck.statusCode, { success: false, ok: false, error: postCheck.error });
     }

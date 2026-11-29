@@ -187,11 +187,15 @@ export function HomePage({
           division: DivisionTab;
         }>;
       }>(`/api/divisions/search?q=${encodeURIComponent(q)}`);
-      const seen = new Set(res.results.map((r) => `${r.division}-${r.title.toLowerCase()}`));
-      const merged = [
-        ...res.results,
-        ...localMatches.filter((m) => !seen.has(`${m.division}-${m.title.toLowerCase()}`)),
-      ];
+      const seen = new Set<string>();
+      const merged: typeof res.results = [];
+      for (const item of [...res.results, ...localMatches]) {
+        const key = `${item.division}-${item.title.trim().toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(item);
+        }
+      }
       setSearchResults(merged);
       setHasSearched(true);
     } catch {
@@ -1038,7 +1042,7 @@ export function HomePage({
               Global Digital Empowerment Network uniting education, entrepreneurship, freelance collaboration, verified opportunities, and Pi-powered commerce.
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Support: {summary?.settings.supportEmail || 'support@ifiok-en.org'}
+              Support: {summary?.settings.supportEmail || 'ifiok82@gmail.com'}
             </p>
           </div>
 

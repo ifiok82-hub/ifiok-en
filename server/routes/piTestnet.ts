@@ -282,7 +282,7 @@ router.post('/approve', optionalAuth, async (req, res) => {
         method: 'POST',
         headers: { Authorization: `Key ${piKey}` },
       },
-      4200
+      8000
     );
 
     const rawText = await approveRes.text();
@@ -458,7 +458,7 @@ router.post('/complete', optionalAuth, async (req, res) => {
     const inspectRes = await fetchWithTimeout(
       `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}`,
       { headers: { Authorization: `Key ${piKey}` } },
-      4500
+      7000
     );
 
     if (!inspectRes.ok) {
@@ -494,7 +494,7 @@ router.post('/complete', optionalAuth, async (req, res) => {
               },
               body: JSON.stringify({ txid }),
             },
-            6000
+            9500
           );
 
     if (completeRes && !completeRes.ok) {

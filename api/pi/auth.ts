@@ -1,49 +1,16 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  applyPiCors,
+  getPiApiKey,
+  readJsonBody,
+  sendJson,
+  type VercelReq,
+  type VercelRes,
+} from '../../server/lib/vercelPayments.ts';
 
 const PI_PLATFORM_ME_URL = 'https://api.minepi.com/v2/me';
-const ALLOWED_ORIGINS = new Set([
-  'https://ifiok-en.vercel.app',
-  'https://ifiokenu4714.pinet.com',
-]);
 
-type Req = IncomingMessage & { body?: Record<string, unknown> };
-type Res = ServerResponse;
-
-function applyCors(req: Req, res: Res) {
-  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-  if (ALLOWED_ORIGINS.has(origin) || origin.endsWith('.vercel.app') || origin.endsWith('.pinet.com')) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', 'https://ifiok-en.vercel.app');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-}
-
-async function readJsonBody(req: Req): Promise<Record<string, unknown>> {
-  if (req.body && typeof req.body === 'object') return req.body;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-function sendJson(res: Res, statusCode: number, payload: unknown) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(payload));
-}
-
-export default async function handler(req: Req, res: Res) {
-  applyCors(req, res);
+export default async function handler(req: VercelReq, res: VercelRes) {
+  applyPiCors(req, res);
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -62,7 +29,7 @@ export default async function handler(req: Req, res: Res) {
     return sendJson(res, 400, { success: false, ok: false, error: 'Pi accessToken is required.' });
   }
 
-  const piKey = process.env.PI_API_KEY?.trim() || process.env.PI_NETWORK_API_KEY?.trim() || '';
+  const piKey = getPiApiKey();
   if (!piKey || piKey.length <= 10) {
     return sendJson(res, 503, {
       success: false,

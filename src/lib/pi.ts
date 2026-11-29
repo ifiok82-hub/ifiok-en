@@ -83,6 +83,11 @@ const PI_LOGGED_OUT_FLAG = 'ifiok_pi_logged_out';
 
 export function getStoredPiAuth(): PiAuthSession | null {
   if (typeof window === 'undefined') return null;
+  if (runtimePiAuth) return runtimePiAuth;
+  if (window.__IFIOK_RUNTIME_PI_AUTH) {
+    runtimePiAuth = window.__IFIOK_RUNTIME_PI_AUTH;
+    return runtimePiAuth;
+  }
   if (isAppStudioEnvironment() && !appStudioCacheClearedOnce) {
     appStudioCacheClearedOnce = true;
     clearCachedPiStorage();
@@ -126,8 +131,11 @@ function safeRemoveLocalStorage(key: string) {
 export function saveStoredPiAuth(session: PiAuthSession | null) {
   if (typeof window === 'undefined') return;
   runtimePiAuth = session;
+  window.__IFIOK_RUNTIME_PI_AUTH = session;
   if (!session) {
     paymentScopeAuthorized = false;
+  } else {
+    appStudioCacheClearedOnce = true;
   }
   if (session) {
     const serialized = JSON.stringify(session);
@@ -141,6 +149,8 @@ export function saveStoredPiAuth(session: PiAuthSession | null) {
   } else {
     safeRemoveLocalStorage(PI_AUTH_STORAGE_KEY);
     safeRemoveLocalStorage(LEGACY_PI_AUTH_STORAGE_KEY);
+    safeRemoveLocalStorage('pi_access_token');
+    safeRemoveLocalStorage('pi_user');
   }
   notifyPiAuthChanged(session);
 }
@@ -166,7 +176,13 @@ function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string)
 function getPiAuthEndpoint(): string {
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app')) {
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.run.app') ||
+      host.endsWith('.vercel.app') ||
+      host.endsWith('.pinet.com')
+    ) {
       return '/api/pi/auth';
     }
   }
@@ -279,9 +295,10 @@ export async function handleIncompletePaymentFound(incomplete: PiIncompletePayme
   const orderId = incomplete.metadata?.orderId ? Number(incomplete.metadata.orderId) : null;
   const orderType = typeof incomplete.metadata?.orderType === 'string' ? incomplete.metadata.orderType : undefined;
   const referenceId = incomplete.metadata?.referenceId ? Number(incomplete.metadata.referenceId) : undefined;
+  const quantity = incomplete.metadata?.quantity ? Number(incomplete.metadata.quantity) : undefined;
   const planSlug = typeof incomplete.metadata?.planSlug === 'string' ? incomplete.metadata.planSlug : undefined;
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 5000);
+  const timer = window.setTimeout(() => controller.abort(), 9000);
   const headers = { 'Content-Type': 'application/json', ...getPiAuthHeaders() };
 
   try {
@@ -298,6 +315,7 @@ export async function handleIncompletePaymentFound(incomplete: PiIncompletePayme
           ...(orderId ? { orderId } : {}),
           ...(orderType ? { orderType } : {}),
           ...(referenceId ? { referenceId } : {}),
+          ...(quantity ? { quantity } : {}),
           ...(planSlug ? { planSlug } : {}),
         }),
       });
@@ -597,10 +615,6 @@ export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => 
   }
 
   const verifiedUsername = session.username;
-  const authHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...getPiAuthHeaders(),
-  };
 
   onStatusUpdate?.('Processing Testnet Payment...');
 
@@ -630,11 +644,11 @@ export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => 
           onReadyForServerApproval: async (paymentId: string) => {
             onStatusUpdate?.('Approving on IFIOK-EN server...');
             const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), 4800);
+            const timer = window.setTimeout(() => controller.abort(), 9500);
             try {
               const res = await fetch('/api/pi/approve', {
                 method: 'POST',
-                headers: authHeaders,
+                headers: { 'Content-Type': 'application/json', ...getPiAuthHeaders() },
                 credentials: 'include',
                 signal: controller.signal,
                 body: JSON.stringify({ paymentId }),
@@ -648,7 +662,14 @@ export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => 
                 throw new Error(data.error || `Server approval failed (${res.status}).`);
               }
             } catch (err) {
-              safeReject(err instanceof Error ? err : new Error(String(err)));
+              const finalErr =
+                err instanceof DOMException && err.name === 'AbortError'
+                  ? new Error('Server approval request timed out. Please try again.')
+                  : err instanceof Error
+                    ? err
+                    : new Error(String(err));
+              safeReject(finalErr);
+              throw finalErr;
             } finally {
               window.clearTimeout(timer);
             }
@@ -656,11 +677,11 @@ export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => 
           onReadyForServerCompletion: async (paymentId: string, txid: string) => {
             onStatusUpdate?.('Completing Testnet Payment...');
             const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), 10000);
+            const timer = window.setTimeout(() => controller.abort(), 12000);
             try {
               const res = await fetch('/api/pi/complete', {
                 method: 'POST',
-                headers: authHeaders,
+                headers: { 'Content-Type': 'application/json', ...getPiAuthHeaders() },
                 credentials: 'include',
                 signal: controller.signal,
                 body: JSON.stringify({ paymentId, txid }),
@@ -685,17 +706,23 @@ export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => 
                 amount: data.amount ?? 0.01,
               });
             } catch (err) {
-              safeReject(err instanceof Error ? err : new Error(String(err)));
+              const finalErr =
+                err instanceof DOMException && err.name === 'AbortError'
+                  ? new Error('Server completion timed out. Please try again.')
+                  : err instanceof Error
+                    ? err
+                    : new Error(String(err));
+              safeReject(finalErr);
             } finally {
               window.clearTimeout(timer);
             }
           },
           onCancel: (paymentId: string) => {
             const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), 4500);
+            const timer = window.setTimeout(() => controller.abort(), 6000);
             fetch('/api/pi/cancel', {
               method: 'POST',
-              headers: authHeaders,
+              headers: { 'Content-Type': 'application/json', ...getPiAuthHeaders() },
               credentials: 'include',
               signal: controller.signal,
               body: JSON.stringify({ paymentId }),
@@ -838,6 +865,7 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
             orderId: intent.orderId,
             orderType: payload.orderType,
             referenceId: payload.referenceId,
+            ...(payload.quantity ? { quantity: payload.quantity } : {}),
             ...(payload.planSlug ? { planSlug: payload.planSlug } : {}),
             direction: 'user_to_app',
             environment: 'testnet',
@@ -853,10 +881,12 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
                   orderId: intent.orderId,
                   expectedAmountPi: intent.amountPi,
                 },
-                4800
+                9500
               );
             } catch (err) {
-              safeReject(err instanceof Error ? err : new Error(String(err)));
+              const finalErr = err instanceof Error ? err : new Error(String(err));
+              safeReject(finalErr);
+              throw finalErr;
             }
           },
           onReadyForServerCompletion: async (paymentId: string, txid: string) => {
@@ -877,7 +907,7 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
                   quantity: payload.quantity,
                   planSlug: payload.planSlug,
                 },
-                10000
+                12000
               );
               if (done.unlockToken) {
                 saveUnlockToken(payload.orderType, payload.referenceId, done.unlockToken, payload.planSlug);
@@ -898,7 +928,7 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
             await fetchJsonWithTimeout(
               '/api/payments/pi/cancel',
               { paymentId, orderId: intent.orderId },
-              4500
+              6000
             ).catch(() => undefined);
             safeReject(new Error('Pi payment was cancelled.'));
           },

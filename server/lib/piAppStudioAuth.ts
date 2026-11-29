@@ -1,4 +1,12 @@
+import crypto from 'node:crypto';
+
 const PI_PLATFORM_ME_URL = 'https://api.minepi.com/v2/me';
+const VERIFIED_TOKEN_TTL_MS = 5 * 60 * 1000;
+const verifiedTokenCache = new Map<string, { user: { uid: string; username: string }; expiresAt: number }>();
+
+function hashTokenForCache(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
 
 export interface AppStudioAuthResult {
   sessionToken: string;
@@ -24,6 +32,18 @@ export async function exchangePiTokenWithAppStudio(
   const cleaned = accessToken.trim();
   if (!cleaned) {
     throw new AppStudioAuthError('Pi accessToken is required.', 400);
+  }
+
+  const cacheKey = hashTokenForCache(cleaned);
+  const cached = verifiedTokenCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      sessionToken: '',
+      user: { ...cached.user },
+    };
+  }
+  if (cached) {
+    verifiedTokenCache.delete(cacheKey);
   }
 
   const controller = new AbortController();
@@ -58,6 +78,15 @@ export async function exchangePiTokenWithAppStudio(
       console.error('Pi auth verification failed', { reason: 'Incomplete Pi user identity' });
       throw new AppStudioAuthError('Pi Network returned an incomplete user identity.', 401);
     }
+
+    if (verifiedTokenCache.size >= 500) {
+      const oldestKey = verifiedTokenCache.keys().next().value;
+      if (oldestKey) verifiedTokenCache.delete(oldestKey);
+    }
+    verifiedTokenCache.set(cacheKey, {
+      user: { uid, username },
+      expiresAt: Date.now() + VERIFIED_TOKEN_TTL_MS,
+    });
 
     return {
       sessionToken: '',

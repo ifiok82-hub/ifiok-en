@@ -554,7 +554,7 @@ const PRODUCT_BLUEPRINTS: ProductBlueprint[] = [
   {
     title: 'IFIOK Business Starter Kit',
     category: 'Business Templates & Toolkits',
-    marketSuite: 'business_professional_templates',
+    marketSuite: 'business_resources',
     pricePi: 6.0,
     version: '1.2.0',
     supportInfo: 'Includes PDF launch guide, Lean Canvas markdown worksheet, and operational checklist. 14-day verified Pi defect support.',
@@ -627,7 +627,7 @@ const PRODUCT_BLUEPRINTS: ProductBlueprint[] = [
   {
     title: 'IFIOK Small Business Accounting Workbook',
     category: 'Accounting & Finance Workbooks',
-    marketSuite: 'business_professional_templates',
+    marketSuite: 'business_resources',
     pricePi: 5.5,
     version: '1.1.0',
     supportInfo: 'Native .xlsx spreadsheet compatible with Excel, LibreOffice Calc & Google Sheets. 14-day Pi support.',
@@ -678,7 +678,7 @@ const PRODUCT_BLUEPRINTS: ProductBlueprint[] = [
   {
     title: 'IFIOK Professional CV Kit',
     category: 'CV & Career Kits',
-    marketSuite: 'career_freelance_kits',
+    marketSuite: 'business_resources',
     pricePi: 4.0,
     version: '1.0.0',
     supportInfo: 'Editable Microsoft Word / Google Docs (.docx) CV, executive summary guide, and cover letter pack.',
@@ -739,7 +739,7 @@ const PRODUCT_BLUEPRINTS: ProductBlueprint[] = [
   {
     title: 'IFIOK Digital Marketing Kit',
     category: 'Digital Marketing Kits',
-    marketSuite: 'marketing_growth_assets',
+    marketSuite: 'business_resources',
     pricePi: 5.0,
     version: '1.0.0',
     supportInfo: 'Downloadable PDF workbook with funnel audits, SEO checklists & 30-day content planner.',
@@ -829,7 +829,7 @@ const PRODUCT_BLUEPRINTS: ProductBlueprint[] = [
   {
     title: 'IFIOK Entrepreneurship Guide',
     category: 'Business Templates & Toolkits',
-    marketSuite: 'business_professional_templates',
+    marketSuite: 'business_resources',
     pricePi: 4.5,
     version: '1.0.0',
     supportInfo: 'Comprehensive founder handbook in portable PDF format.',
@@ -859,7 +859,7 @@ const PRODUCT_BLUEPRINTS: ProductBlueprint[] = [
   {
     title: 'IFIOK Web3 Learning Pack',
     category: 'Tech & Web3 Learning Packs',
-    marketSuite: 'web3_pi_ai_utilities',
+    marketSuite: 'gaming_web3',
     pricePi: 4.5,
     version: '1.0.0',
     supportInfo: 'Educational PDF pack on cryptography, consensus, wallet safety & Testnet architecture.',
@@ -1207,7 +1207,9 @@ export function seedOriginalCatalogIfNeeded(): void {
     }
     const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
 
-    const existingProd = getProductByTitle.get(digitalSeller.id, pb.title) as { id: number; file_storage_key: string } | undefined;
+    const existingProd = getProductByTitle.get(digitalSeller.id, pb.title) as
+      | { id: number; file_storage_key: string; market_suite?: string }
+      | undefined;
     if (!existingProd) {
       insertProduct.run(
         digitalSeller.id,
@@ -1229,13 +1231,39 @@ export function seedOriginalCatalogIfNeeded(): void {
         nowIso,
         encryptSensitive(pb.lockedSummary)
       );
-    } else if (!existingProd.file_storage_key) {
+    } else {
       db.prepare(`
         UPDATE products
-        SET file_storage_key = ?, file_original_name = ?, file_format = ?, file_size_bytes = ?, file_sha256 = ?,
-            malware_scan_status = 'clean_verified', lifecycle_status = 'published', preview_images_json = ?
+        SET category = ?,
+            market_suite = ?,
+            price_pi = ?,
+            description = ?,
+            support_info = ?,
+            availability_status = 'available',
+            approval_status = 'approved',
+            lifecycle_status = 'published',
+            file_storage_key = COALESCE(NULLIF(file_storage_key, ''), ?),
+            file_original_name = COALESCE(NULLIF(file_original_name, ''), ?),
+            file_format = COALESCE(NULLIF(file_format, ''), ?),
+            file_size_bytes = CASE WHEN file_size_bytes > 0 THEN file_size_bytes ELSE ? END,
+            file_sha256 = COALESCE(NULLIF(file_sha256, ''), ?),
+            malware_scan_status = 'clean_verified',
+            preview_images_json = ?
         WHERE id = ?
-      `).run(storageKey, pb.fileName, pb.fileFormat, buf.length, sha256, JSON.stringify(pb.previewHighlights), existingProd.id);
+      `).run(
+        pb.category,
+        pb.marketSuite,
+        pb.pricePi,
+        pb.description,
+        pb.supportInfo,
+        storageKey,
+        pb.fileName,
+        pb.fileFormat,
+        buf.length,
+        sha256,
+        JSON.stringify(pb.previewHighlights),
+        existingProd.id
+      );
     }
   }
 

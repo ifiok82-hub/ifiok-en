@@ -1,10 +1,27 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from '../db.ts';
 import { exchangePiTokenWithAppStudio } from '../lib/piAppStudioAuth.ts';
 
-const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+function resolveJwtSecret(): string {
+  const envSecret = process.env.JWT_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) return envSecret;
+  const dataDir = path.resolve(process.cwd(), 'data');
+  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+  const keyFile = path.join(dataDir, '.jwt.key');
+  if (fs.existsSync(keyFile)) {
+    const existing = fs.readFileSync(keyFile, 'utf8').trim();
+    if (/^[0-9a-f]{64}$/i.test(existing)) return existing;
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(keyFile, generated, { mode: 0o600 });
+  return generated;
+}
+
+const JWT_SECRET = resolveJwtSecret();
 export const COOKIE_NAME = 'ifiok_session';
 
 export interface AuthUser {
@@ -131,7 +148,7 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction) {
   next();
 }
 
-async function resolveUserFromPiTokenHeader(req: Request): Promise<AuthUser | null> {
+export async function resolveUserFromPiTokenHeader(req: Request): Promise<AuthUser | null> {
   const raw = req.headers['x-pi-access-token'];
   const accessToken = typeof raw === 'string' ? raw.trim() : '';
   if (!accessToken) return null;

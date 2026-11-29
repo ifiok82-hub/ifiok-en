@@ -1,32 +1,22 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  applyPiCors,
+  getPiApiKey,
+  PI_TESTNET_API_BASE,
+  readJsonBody,
+  sendJson,
+  type VercelReq,
+  type VercelRes,
+} from '../../server/lib/vercelPayments.ts';
 
-const PI_TESTNET_API_BASE = 'https://api.testnet.minepi.com/v2';
+export default async function handler(req: VercelReq, res: VercelRes) {
+  applyPiCors(req, res);
 
-type Req = IncomingMessage & { body?: Record<string, unknown> };
-type Res = ServerResponse;
-
-async function readJsonBody(req: Req): Promise<Record<string, unknown>> {
-  if (req.body && typeof req.body === 'object') return req.body;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
   }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
 
-function sendJson(res: Res, statusCode: number, payload: unknown) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(payload));
-}
-
-export default async function handler(req: Req, res: Res) {
   if (req.method !== 'POST') {
     return sendJson(res, 405, { success: false, ok: false, error: 'Method Not Allowed' });
   }
@@ -39,10 +29,10 @@ export default async function handler(req: Req, res: Res) {
 
   console.log('Cancel called', { paymentId });
 
-  const piKey = process.env.PI_API_KEY?.trim() || process.env.PI_NETWORK_API_KEY?.trim();
+  const piKey = getPiApiKey();
   if (piKey && piKey.length > 10) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 5500);
     try {
       const cancelRes = await fetch(
         `${PI_TESTNET_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`,

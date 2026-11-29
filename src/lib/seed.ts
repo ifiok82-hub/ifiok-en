@@ -1077,12 +1077,20 @@ function mergeByKey<T>(seedItems: T[], liveItems: T[], getKey: (item: T) => stri
   const liveMap = new Map<string, T>();
   const extraLive: T[] = [];
   const seedKeys = new Set(seedItems.map(getKey));
+  const seenExtraKeys = new Set<string>();
+  const seenExtraIds = new Set<number>();
 
   for (const item of liveItems) {
     const key = getKey(item);
     if (seedKeys.has(key)) {
       liveMap.set(key, item);
-    } else {
+    } else if (!seenExtraKeys.has(key)) {
+      const itemId = (item as { id?: number }).id;
+      if (typeof itemId === 'number' && itemId > 0) {
+        if (seenExtraIds.has(itemId)) continue;
+        seenExtraIds.add(itemId);
+      }
+      seenExtraKeys.add(key);
       extraLive.push(item);
     }
   }

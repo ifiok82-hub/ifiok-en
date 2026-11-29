@@ -46,9 +46,9 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
   const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4200);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    // Immediate single-hop Testnet approval (< 5s SLA)
+    // Immediate single-hop Testnet approval
     const approveRes = await fetch(
       `${PI_TESTNET_API_BASE}/payments/${encodeURIComponent(paymentId)}/approve`,
       {

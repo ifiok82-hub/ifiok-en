@@ -151,6 +151,23 @@ export function GlobalAcademyHub({
     } catch (err) {
       const fallbackCourse = courses.find((c) => c.id === courseId);
       if (fallbackCourse) {
+        let unlocked = fallbackCourse.price_pi === 0;
+        let materials: string | null = unlocked ? fallbackCourse.description : null;
+        const unlockToken = getUnlockToken('course', courseId);
+        if (!unlocked && unlockToken) {
+          try {
+            const ent = await apiRequest<{ unlocked: boolean; content?: string }>(
+              `/api/payments/entitlements/course/${courseId}`,
+              { headers: { 'x-ifiok-unlock-token': unlockToken } }
+            );
+            if (ent?.unlocked) {
+              unlocked = true;
+              materials = ent.content || fallbackCourse.description;
+            }
+          } catch {
+            // Keep locked if server entitlement check fails
+          }
+        }
         setClassroom({
           course: fallbackCourse,
           completeness: {
@@ -160,8 +177,8 @@ export function GlobalAcademyHub({
             missing: [],
           },
           enrolment: null,
-          unlocked: fallbackCourse.price_pi === 0,
-          materials: fallbackCourse.price_pi === 0 ? fallbackCourse.description : null,
+          unlocked,
+          materials,
         });
       } else {
         onNotify('err', err instanceof Error ? err.message : 'Unable to open virtual classroom.');

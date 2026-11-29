@@ -308,6 +308,40 @@ export function resolveCatalogIntent(body: Record<string, unknown>): CatalogInte
   return { ok: false, statusCode: 400, error: 'Unsupported order type.' };
 }
 
+export function resolveExpectedCompletionAmount(
+  body: Record<string, unknown>,
+  payment?: PiPaymentRecord
+): { ok: true; expectedAmountPi?: number } | { ok: false; statusCode: number; error: string } {
+  if (payment?.metadata?.type === 'testnet_test') {
+    return { ok: true, expectedAmountPi: 0.01 };
+  }
+  const rawOrderType =
+    (typeof payment?.metadata?.orderType === 'string' && payment.metadata.orderType.trim()) ||
+    (typeof body.orderType === 'string' && body.orderType.trim()) ||
+    '';
+  if (!rawOrderType) {
+    return { ok: true, expectedAmountPi: undefined };
+  }
+  const referenceId = Number(payment?.metadata?.referenceId ?? body.referenceId ?? 0);
+  const quantity = Math.max(1, Math.min(20, Math.floor(Number(payment?.metadata?.quantity ?? body.quantity) || 1)));
+  const planSlug =
+    (typeof payment?.metadata?.planSlug === 'string' && payment.metadata.planSlug.trim()) ||
+    (typeof body.planSlug === 'string' && body.planSlug.trim()) ||
+    '';
+
+  const intent = resolveCatalogIntent({
+    orderType: rawOrderType,
+    referenceId,
+    quantity,
+    planSlug,
+    brief: 'verified_completion',
+  });
+  if (intent.ok === false) {
+    return { ok: false, statusCode: intent.statusCode, error: intent.error };
+  }
+  return { ok: true, expectedAmountPi: intent.amountPi };
+}
+
 export function validateU2ATestnetPayment(
   payment: PiPaymentRecord,
   expectedPaymentId: string,
@@ -335,6 +369,13 @@ export function validateU2ATestnetPayment(
       valid: false,
       statusCode: 400,
       error: `Invalid Pi payment amount (${payment.amount ?? 'unknown'}).`,
+    };
+  }
+  if (payment.metadata?.type === 'testnet_test' && Math.abs(payment.amount - 0.01) > 0.00001) {
+    return {
+      valid: false,
+      statusCode: 400,
+      error: `Expected 0.01 Pi for Testnet test, received ${payment.amount}.`,
     };
   }
   if (typeof expectedAmountPi === 'number' && expectedAmountPi > 0) {

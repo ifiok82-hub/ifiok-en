@@ -1,14 +1,21 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  applyPiCors,
+  sendJson,
+  type VercelReq,
+  type VercelRes,
+} from '../../server/lib/vercelPayments.ts';
 
 const PI_PLATFORM_ME_URL = 'https://api.minepi.com/v2/me';
 
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(payload));
-}
+export default async function handler(req: VercelReq, res: VercelRes) {
+  applyPiCors(req, res);
 
-export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
   if (req.method !== 'GET') {
     return sendJson(res, 405, { success: false, ok: false, error: 'Method Not Allowed' });
   }

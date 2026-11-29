@@ -916,6 +916,7 @@ export function initDatabase() {
     UPDATE roles SET description = 'IFIOK SCHOOL enrolment, IFIOK Professor tutoring, exams, and verifiable certificates' WHERE slug = 'student';
     UPDATE products SET lifecycle_status = 'published' WHERE approval_status = 'approved' AND lifecycle_status = 'submitted';
     UPDATE products SET lifecycle_status = 'suspended' WHERE approval_status = 'rejected' AND moderation_action = 'suspended' AND lifecycle_status = 'submitted';
+    UPDATE platform_settings SET value = 'ifiok82@gmail.com' WHERE key = 'support_email' AND value = 'support@ifiok-en.org';
   `);
 
   const defaultSettings: Array<[string, string]> = [
@@ -927,7 +928,7 @@ export function initDatabase() {
     ['subscription_business_pi', '35'],
     ['subscription_enterprise_pi', '90'],
     ['announcement_banner', ''],
-    ['support_email', 'support@ifiok-en.org'],
+    ['support_email', 'ifiok82@gmail.com'],
     ['informational_usd_per_pi', '1.00'],
     ['hero_headline', 'Your World. Your Opportunities. Your Digital Future.'],
     ['hero_subheadline', 'A unified global digital empowerment ecosystem connecting education, verified SME services, freelance work, real opportunities, and Pi-settled commerce.'],

@@ -1,80 +1,24 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  applyPiCors,
+  getPiApiKey,
+  PI_TESTNET_API_BASE,
+  readJsonBody,
+  sendJson,
+  validateU2ATestnetPayment,
+  type PiPaymentRecord,
+  type VercelReq,
+  type VercelRes,
+} from '../../server/lib/vercelPayments.ts';
 
-const PI_TESTNET_API_BASE = 'https://api.testnet.minepi.com/v2';
+export default async function handler(req: VercelReq, res: VercelRes) {
+  applyPiCors(req, res);
 
-type Req = IncomingMessage & { body?: Record<string, unknown> };
-type Res = ServerResponse & {
-  status?: (code: number) => Res;
-  json?: (data: unknown) => void;
-};
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
 
-async function readJsonBody(req: Req): Promise<Record<string, unknown>> {
-  if (req.body && typeof req.body === 'object') return req.body;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-function sendJson(res: Res, statusCode: number, payload: unknown) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(payload));
-}
-
-interface PiPaymentRecord {
-  identifier?: string;
-  user_uid?: string;
-  amount?: number;
-  direction?: string;
-  network?: string;
-  metadata?: { app?: string; type?: string; [key: string]: unknown } | null;
-  status?: {
-    developer_approved?: boolean;
-    transaction_verified?: boolean;
-    developer_completed?: boolean;
-    cancelled?: boolean;
-    user_cancelled?: boolean;
-  };
-}
-
-function getPiApiKey(): string {
-  return process.env.PI_API_KEY?.trim() || process.env.PI_NETWORK_API_KEY?.trim() || '';
-}
-
-function validateU2APayment(
-  payment: PiPaymentRecord,
-  expectedPaymentId: string
-): { valid: true } | { valid: false; statusCode: number; error: string } {
-  if (payment.identifier && payment.identifier !== expectedPaymentId) {
-    return { valid: false, statusCode: 400, error: 'Payment identifier mismatch.' };
-  }
-  if (payment.direction && payment.direction !== 'user_to_app') {
-    return { valid: false, statusCode: 400, error: `Invalid payment direction (${payment.direction}). Expected user_to_app.` };
-  }
-  if (payment.network && !payment.network.toLowerCase().includes('testnet')) {
-    return { valid: false, statusCode: 403, error: `Only Pi Testnet payments are permitted (received ${payment.network}).` };
-  }
-  if (typeof payment.amount !== 'number' || payment.amount <= 0) {
-    return { valid: false, statusCode: 400, error: `Invalid Pi payment amount (${payment.amount ?? 'unknown'}).` };
-  }
-  if (payment.metadata?.type === 'testnet_test' && Math.abs(payment.amount - 0.01) > 0.00001) {
-    return { valid: false, statusCode: 400, error: `Expected 0.01 Pi for Testnet test, received ${payment.amount}.` };
-  }
-  if (payment.metadata?.app && payment.metadata.app !== 'ifiok-en') {
-    return { valid: false, statusCode: 403, error: 'Payment metadata does not belong to IFIOK-EN.' };
-  }
-  return { valid: true };
-}
-
-export default async function handler(req: Req, res: Res) {
   if (req.method !== 'POST') {
     return sendJson(res, 405, { success: false, ok: false, error: 'Method Not Allowed' });
   }
@@ -100,7 +44,7 @@ export default async function handler(req: Req, res: Res) {
 
   const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4200);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     // Immediate single-hop Testnet approval (no DB delay, no pre-lookup RTT)
     const approveRes = await fetch(
@@ -130,8 +74,8 @@ export default async function handler(req: Req, res: Res) {
       });
     }
 
-    const postCheck = validateU2APayment(approvedJson, paymentId);
-    if (!postCheck.valid) {
+    const postCheck = validateU2ATestnetPayment(approvedJson, paymentId);
+    if (postCheck.valid === false) {
       console.error('Approve failed', { paymentId, error: postCheck.error });
       return sendJson(res, postCheck.statusCode, { success: false, ok: false, error: postCheck.error });
     }

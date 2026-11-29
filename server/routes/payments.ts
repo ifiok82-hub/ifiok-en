@@ -4,12 +4,15 @@ import path from 'node:path';
 import { Router } from 'express';
 import { db, getSettingsMap, PRIVATE_ASSETS_DIR } from '../db.ts';
 import { decryptSensitive, signDownloadToken, verifyDownloadToken } from '../lib/crypto.ts';
+import { signUnlockToken } from '../lib/vercelPayments.ts';
 import {
   createNotification,
   createSecurityAlert,
+  optionalAuth,
   recordAudit,
   recordSecurityEvent,
   requireAuth,
+  resolveUserFromPiTokenHeader,
 } from '../middleware/auth.ts';
 
 const router = Router();
@@ -90,6 +93,7 @@ router.post('/create-intent', requireAuth, (req, res) => {
   let resolvedRefId = referenceId;
   let lockItemType: 'product' | 'course' | null = null;
   let lockItemId = 0;
+  let shippingInfoToPersist: Record<string, unknown> = shippingInfo as Record<string, unknown>;
 
   if (orderType === 'course') {
     const course = db.prepare(`SELECT id, title, price_pi, approval_status, availability_status FROM courses WHERE id = ?`).get(referenceId) as
@@ -108,8 +112,18 @@ router.post('/create-intent', requireAuth, (req, res) => {
 
     // Free courses (0 PI) unlock immediately; paid courses stay LOCKED until server confirms Pi completion
     if (subtotalPi === 0) {
+      const unlockToken = signUnlockToken({
+        itemType: 'course',
+        itemId: course.id,
+        paymentId: `free-course-${course.id}`,
+        txid: 'free-enrolment',
+      });
       if (existingEnrol && existingEnrol.status !== 'pending_payment') {
-        return res.json({ freeEnrolled: true, message: `Already enrolled in "${course.title}".` });
+        return res.json({
+          freeEnrolled: true,
+          unlockToken: unlockToken || undefined,
+          message: `Already enrolled in "${course.title}".`,
+        });
       }
       db.transaction(() => {
         const orderRes = db.prepare(`
@@ -128,7 +142,11 @@ router.post('/create-intent', requireAuth, (req, res) => {
         createNotification(userId, 'academy', 'Enrolment Confirmed', `You are now enrolled in ${course.title}.`, 'academy');
         recordAudit(userId, 'course_enrolled_free', 'course', course.id, req.ip || '', {});
       })();
-      return res.json({ freeEnrolled: true, message: 'Enrolled in free course.' });
+      return res.json({
+        freeEnrolled: true,
+        unlockToken: unlockToken || undefined,
+        message: 'Enrolled in free course.',
+      });
     }
 
     // Paid course: create pending_payment enrolment & LOCKED entitlement
@@ -171,6 +189,7 @@ router.post('/create-intent', requireAuth, (req, res) => {
       lockItemType = 'product';
       lockItemId = product.id;
     }
+    shippingInfoToPersist = { ...(shippingInfo as Record<string, unknown>), _qty: qty };
     itemTitle = `${product.title} (x${qty})`;
     subtotalPi = Number((product.price_pi * qty).toFixed(4));
     const commPct = Number(settings.marketplace_commission_pct || 5);
@@ -237,7 +256,7 @@ router.post('/create-intent', requireAuth, (req, res) => {
       subtotalPi,
       platformFeePi,
       totalPi,
-      JSON.stringify(shippingInfo),
+      JSON.stringify(shippingInfoToPersist),
       idempotencyKey
     );
 
@@ -270,9 +289,14 @@ router.post('/create-intent', requireAuth, (req, res) => {
   return res.status(201).json(created);
 });
 
-router.post('/pi/approve', requireAuth, async (req, res) => {
+router.post('/pi/approve', optionalAuth, async (req, res) => {
   const paymentId = typeof req.body?.paymentId === 'string' ? req.body.paymentId.trim() : '';
   const orderId = Number(req.body?.orderId);
+  const rawPiTokenHeader = typeof req.headers['x-pi-access-token'] === 'string' ? req.headers['x-pi-access-token'].trim() : '';
+
+  if (!req.authUser && !rawPiTokenHeader) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
 
   if (!paymentId || !orderId) {
     return res.status(400).json({ error: 'paymentId and orderId are required for server approval.' });
@@ -283,16 +307,25 @@ router.post('/pi/approve', requireAuth, async (req, res) => {
     SELECT id, order_id FROM payments WHERE pi_payment_id = ? AND order_id != ?
   `).get(paymentId, orderId);
   if (duplicatePiPayment) {
-    recordSecurityEvent('pi_duplicate_payment_id', 'critical', req.authUser!.id, req.ip || '', `Attempted reuse of paymentId ${paymentId} on order #${orderId}`);
+    recordSecurityEvent('pi_duplicate_payment_id', 'critical', req.authUser?.id ?? null, req.ip || '', `Attempted reuse of paymentId ${paymentId} on order #${orderId}`);
     return res.status(409).json({ error: 'Duplicate Pi payment identifier rejected.' });
   }
 
-  const order = db.prepare(`
-    SELECT o.id, o.buyer_user_id, o.total_pi, o.status, p.id as pay_id, p.status as pay_status
-    FROM orders o
-    JOIN payments p ON p.order_id = o.id
-    WHERE o.id = ? AND o.buyer_user_id = ?
-  `).get(orderId, req.authUser!.id) as
+  const order = (
+    req.authUser
+      ? db.prepare(`
+          SELECT o.id, o.buyer_user_id, o.total_pi, o.status, p.id as pay_id, p.status as pay_status
+          FROM orders o
+          JOIN payments p ON p.order_id = o.id
+          WHERE o.id = ? AND o.buyer_user_id = ?
+        `).get(orderId, req.authUser.id)
+      : db.prepare(`
+          SELECT o.id, o.buyer_user_id, o.total_pi, o.status, p.id as pay_id, p.status as pay_status
+          FROM orders o
+          JOIN payments p ON p.order_id = o.id
+          WHERE o.id = ?
+        `).get(orderId)
+  ) as
     | { id: number; buyer_user_id: number; total_pi: number; status: string; pay_id: number; pay_status: string }
     | undefined;
 
@@ -305,7 +338,7 @@ router.post('/pi/approve', requireAuth, async (req, res) => {
 
   const piKey = getPiApiKey();
   if (!piKey) {
-    recordSecurityEvent('pi_missing_api_key', 'warning', req.authUser!.id, req.ip || '', 'Attempted Pi payment approval without PI_API_KEY configured');
+    recordSecurityEvent('pi_missing_api_key', 'warning', req.authUser?.id ?? order.buyer_user_id, req.ip || '', 'Attempted Pi payment approval without PI_API_KEY configured');
     return res.status(503).json({
       error: 'Pi Network server verification key (PI_API_KEY) is not configured on the server. Payment cannot be approved without live server verification.',
     });
@@ -314,13 +347,28 @@ router.post('/pi/approve', requireAuth, async (req, res) => {
   console.log('Approve called', { paymentId, orderId });
 
   const approveController = new AbortController();
-  const approveTimer = setTimeout(() => approveController.abort(), 4200);
+  const approveTimer = setTimeout(() => approveController.abort(), 8000);
   try {
-    const approveRes = await fetch(`${PI_TESTNET_API_BASE}/payments/${encodeURIComponent(paymentId)}/approve`, {
-      method: 'POST',
-      headers: { Authorization: `Key ${piKey}` },
-      signal: approveController.signal,
-    });
+    // Run any fallback x-pi-access-token check in parallel so Pi /approve starts with zero extra network RTT
+    const [resolvedAuthUser, approveRes] = await Promise.all([
+      req.authUser ? Promise.resolve(req.authUser) : resolveUserFromPiTokenHeader(req),
+      fetch(`${PI_TESTNET_API_BASE}/payments/${encodeURIComponent(paymentId)}/approve`, {
+        method: 'POST',
+        headers: { Authorization: `Key ${piKey}` },
+        signal: approveController.signal,
+      }),
+    ]);
+
+    if (!resolvedAuthUser) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    }
+    if (resolvedAuthUser.status === 'suspended') {
+      return res.status(403).json({ error: 'This account has been suspended. Contact support for review.' });
+    }
+    if (resolvedAuthUser.id !== order.buyer_user_id) {
+      return res.status(403).json({ error: 'Order record does not belong to authenticated user.' });
+    }
+
     if (!approveRes.ok) {
       const txt = await approveRes.text();
       console.error('Approve failed', { paymentId, status: approveRes.status, body: txt.slice(0, 200) });
@@ -342,14 +390,14 @@ router.post('/pi/approve', requireAuth, async (req, res) => {
     if (paymentData.network && !paymentData.network.toLowerCase().includes('testnet')) {
       return res.status(403).json({ error: 'Only Pi Testnet payments are permitted.' });
     }
-    if (req.authUser?.pi_uid && paymentData.user_uid && paymentData.user_uid !== req.authUser.pi_uid) {
+    if (resolvedAuthUser.pi_uid && paymentData.user_uid && paymentData.user_uid !== resolvedAuthUser.pi_uid) {
       return res.status(403).json({ error: 'Payment payer identity does not match authenticated user.' });
     }
     if (paymentData.metadata?.orderId && Number(paymentData.metadata.orderId) !== order.id) {
       return res.status(400).json({ error: 'Payment metadata orderId mismatch.' });
     }
     if (typeof paymentData.amount !== 'number' || Math.abs(paymentData.amount - order.total_pi) > 0.0001) {
-      recordSecurityEvent('pi_amount_mismatch', 'critical', req.authUser!.id, req.ip || '', `Expected ${order.total_pi} PI, Pi API reported ${paymentData.amount}`);
+      recordSecurityEvent('pi_amount_mismatch', 'critical', resolvedAuthUser.id, req.ip || '', `Expected ${order.total_pi} PI, Pi API reported ${paymentData.amount}`);
       return res.status(400).json({ error: 'Payment amount mismatch detected during server verification.' });
     }
     if (paymentData.status?.cancelled || paymentData.status?.user_cancelled) {
@@ -362,7 +410,7 @@ router.post('/pi/approve', requireAuth, async (req, res) => {
       WHERE id = ?
     `).run(paymentId, JSON.stringify(paymentData), order.pay_id);
 
-    recordAudit(req.authUser!.id, 'pi_payment_approved', 'payment', order.pay_id, req.ip || '', { paymentId });
+    recordAudit(resolvedAuthUser.id, 'pi_payment_approved', 'payment', order.pay_id, req.ip || '', { paymentId });
     console.log('Approve success', { paymentId, orderId });
     return res.json({ approved: true, paymentId });
   } catch (err) {
@@ -385,7 +433,7 @@ router.post('/pi/complete', requireAuth, async (req, res) => {
 
   let paymentRow = db.prepare(`
     SELECT p.id as pay_id, p.order_id, p.amount_pi, p.status as pay_status, p.txid as existing_txid,
-           o.buyer_user_id, o.order_type, o.reference_id, o.item_title
+           o.buyer_user_id, o.order_type, o.reference_id, o.item_title, o.shipping_info_json
     FROM payments p
     JOIN orders o ON o.id = p.order_id
     WHERE p.pi_payment_id = ? AND o.buyer_user_id = ?
@@ -400,13 +448,14 @@ router.post('/pi/complete', requireAuth, async (req, res) => {
         order_type: string;
         reference_id: number;
         item_title: string;
+        shipping_info_json: string;
       }
     | undefined;
 
   if (!paymentRow && requestedOrderId) {
     paymentRow = db.prepare(`
       SELECT p.id as pay_id, p.order_id, p.amount_pi, p.status as pay_status, p.txid as existing_txid,
-             o.buyer_user_id, o.order_type, o.reference_id, o.item_title
+             o.buyer_user_id, o.order_type, o.reference_id, o.item_title, o.shipping_info_json
       FROM payments p
       JOIN orders o ON o.id = p.order_id
       WHERE o.id = ? AND o.buyer_user_id = ? AND (p.pi_payment_id IS NULL OR p.pi_payment_id = ?)
@@ -543,7 +592,17 @@ router.post('/pi/complete', requireAuth, async (req, res) => {
         const prod = db.prepare(`SELECT product_type FROM products WHERE id = ?`).get(paymentRow.reference_id) as
           | { product_type: string }
           | undefined;
-        db.prepare(`UPDATE products SET stock_qty = MAX(0, stock_qty - 1) WHERE id = ?`).run(paymentRow.reference_id);
+        let qtyToDeduct = 1;
+        try {
+          const parsedShip = JSON.parse(paymentRow.shipping_info_json || '{}') as { _qty?: number };
+          qtyToDeduct = Math.max(1, Math.min(20, Number(parsedShip._qty) || 1));
+        } catch {
+          qtyToDeduct = 1;
+        }
+        db.prepare(`UPDATE products SET stock_qty = MAX(0, stock_qty - ?) WHERE id = ?`).run(
+          qtyToDeduct,
+          paymentRow.reference_id
+        );
 
         if (prod && prod.product_type === 'physical') {
           fulfillmentStatus = 'ready_for_shipment';
@@ -576,7 +635,22 @@ router.post('/pi/complete', requireAuth, async (req, res) => {
       });
     })();
 
-    return res.json({ completed: true, unlocked: true, txid, orderId: paymentRow.order_id });
+    const unlockToken = ['course', 'product', 'service', 'subscription'].includes(paymentRow.order_type)
+      ? signUnlockToken({
+          itemType: paymentRow.order_type as 'course' | 'product' | 'service' | 'subscription',
+          itemId: paymentRow.reference_id,
+          paymentId,
+          txid,
+        })
+      : null;
+
+    return res.json({
+      completed: true,
+      unlocked: true,
+      txid,
+      orderId: paymentRow.order_id,
+      ...(unlockToken ? { unlockToken } : {}),
+    });
   } catch (err) {
     return res.status(502).json({ error: `Pi completion verification error: ${String(err)}` });
   } finally {

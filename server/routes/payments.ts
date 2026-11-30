@@ -20,7 +20,7 @@ const router = Router();
 const PI_TESTNET_API_BASE = 'https://api.testnet.minepi.com/v2';
 
 function getPiApiKey(): string | null {
-  const key = process.env.PI_API_KEY?.trim() || process.env.PI_NETWORK_API_KEY?.trim();
+  const key = process.env.PI_NETWORK_API_KEY?.trim() || process.env.PI_API_KEY?.trim();
   return key && key.length > 10 ? key : null;
 }
 

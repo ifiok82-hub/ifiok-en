@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-const PI_PLATFORM_ME_URL = 'https://api.minepi.com/v2/me';
+const PI_PLATFORM_ME_URL = 'https://api.testnet.minepi.com/v2/me';
 const VERIFIED_TOKEN_TTL_MS = 5 * 60 * 1000;
 const verifiedTokenCache = new Map<string, { user: { uid: string; username: string }; expiresAt: number }>();
 

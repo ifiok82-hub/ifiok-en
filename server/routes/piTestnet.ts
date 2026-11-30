@@ -1,6 +1,15 @@
 import { Router } from 'express';
-import { db } from '../db.ts';
+import { db, getSettingsMap } from '../db.ts';
 import { AppStudioAuthError, exchangePiTokenWithAppStudio } from '../lib/piAppStudioAuth.ts';
+import {
+  getPiApiKey as getSharedPiApiKey,
+  PI_PLATFORM_API_BASE,
+  resolveExpectedCompletionAmount,
+  signUnlockToken,
+  validateU2ATestnetPayment,
+  type CustomCatalogPriceLookup,
+  type PiPaymentRecord,
+} from '../lib/vercelPayments.ts';
 import {
   assignRole,
   createNotification,
@@ -14,37 +23,14 @@ import {
 
 const router = Router();
 
-const PI_API_BASE = 'https://api.testnet.minepi.com/v2';
+const PI_API_BASE = PI_PLATFORM_API_BASE;
 const TESTNET_AMOUNT_PI = 0.01;
 const TESTNET_APP_WALLET =
   process.env.PI_TESTNET_WALLET?.trim() || 'GDD4KZEBDEJMYJYP6O5SCBHE5GGIF6K3RTHCF4ZGIWWIPGAHLTTXZB2O';
 const TESTNET_APP_URL = 'https://ifiok-en.vercel.app';
 
-interface PiPlatformPayment {
-  identifier?: string;
-  user_uid?: string;
-  amount?: number;
-  direction?: string;
-  memo?: string;
-  metadata?: { type?: string; app?: string; [key: string]: unknown } | null;
-  to_address?: string;
-  network?: string;
-  status?: {
-    developer_approved?: boolean;
-    transaction_verified?: boolean;
-    developer_completed?: boolean;
-    cancelled?: boolean;
-    user_cancelled?: boolean;
-  };
-  transaction?: {
-    txid?: string;
-    verified?: boolean;
-    _link?: string;
-  } | null;
-}
-
 function getPiApiKey(): string | null {
-  const key = process.env.PI_API_KEY?.trim() || process.env.PI_NETWORK_API_KEY?.trim();
+  const key = getSharedPiApiKey();
   return key && key.length > 10 ? key : null;
 }
 
@@ -58,67 +44,41 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: nu
   }
 }
 
-function validateTestnetPaymentForApp(
-  piPayment: PiPlatformPayment,
-  expectedPaymentId: string,
-  expectedPiUid?: string
-): { valid: true } | { valid: false; statusCode: number; error: string } {
-  if (piPayment.identifier && piPayment.identifier !== expectedPaymentId) {
-    return { valid: false, statusCode: 400, error: 'Payment identifier mismatch.' };
+const expressCatalogLookup: CustomCatalogPriceLookup = ({ orderType, referenceId, quantity, planSlug }) => {
+  const settings = getSettingsMap();
+  if (orderType === 'course') {
+    const row = db
+      .prepare(`SELECT price_pi FROM courses WHERE id = ? AND approval_status = 'approved'`)
+      .get(referenceId) as { price_pi: number } | undefined;
+    return row ? Number(row.price_pi) : null;
   }
-
-  if (piPayment.direction && piPayment.direction !== 'user_to_app') {
-    return {
-      valid: false,
-      statusCode: 400,
-      error: `Invalid payment direction (${piPayment.direction}). Expected user_to_app.`,
+  if (orderType === 'product') {
+    const row = db
+      .prepare(`SELECT price_pi FROM products WHERE id = ? AND approval_status = 'approved'`)
+      .get(referenceId) as { price_pi: number } | undefined;
+    if (!row) return null;
+    const subtotal = Number(row.price_pi) * quantity;
+    const commPct = Number(settings.marketplace_commission_pct || 5);
+    return Number((subtotal + (subtotal * commPct) / 100).toFixed(4));
+  }
+  if (orderType === 'service') {
+    const row = db
+      .prepare(`SELECT price_pi FROM freelance_services WHERE id = ? AND approval_status = 'approved'`)
+      .get(referenceId) as { price_pi: number } | undefined;
+    if (!row) return null;
+    const commPct = Number(settings.freelance_commission_pct || 8);
+    return Number((Number(row.price_pi) + (Number(row.price_pi) * commPct) / 100).toFixed(4));
+  }
+  if (orderType === 'subscription') {
+    const prices: Record<string, number> = {
+      pro_creator: Number(settings.subscription_pro_pi || 12),
+      verified_business: Number(settings.subscription_business_pi || 35),
+      enterprise: Number(settings.subscription_enterprise_pi || 90),
     };
+    return prices[planSlug] ?? null;
   }
-
-  if (expectedPiUid && piPayment.user_uid && piPayment.user_uid !== expectedPiUid) {
-    return {
-      valid: false,
-      statusCode: 403,
-      error: 'Payment payer identity does not match authenticated Pi user.',
-    };
-  }
-
-  // Strictly block Mainnet payments on Testnet endpoint
-  if (piPayment.network && !piPayment.network.toLowerCase().includes('testnet')) {
-    return {
-      valid: false,
-      statusCode: 403,
-      error: `Only Pi Testnet payments are permitted here (received network: ${piPayment.network}).`,
-    };
-  }
-
-  // Verify amount is positive (enforce 0.01 Pi specifically for testnet_test)
-  if (typeof piPayment.amount !== 'number' || piPayment.amount <= 0) {
-    return {
-      valid: false,
-      statusCode: 400,
-      error: `Invalid Pi payment amount (${piPayment.amount ?? 'unknown'}).`,
-    };
-  }
-  if (piPayment.metadata?.type === 'testnet_test' && Math.abs(piPayment.amount - TESTNET_AMOUNT_PI) > 0.00001) {
-    return {
-      valid: false,
-      statusCode: 400,
-      error: `Invalid Testnet test amount. Expected ${TESTNET_AMOUNT_PI} Pi, received ${piPayment.amount}.`,
-    };
-  }
-
-  // Verify metadata belongs to IFIOK-EN if metadata was included
-  if (piPayment.metadata && piPayment.metadata.app && piPayment.metadata.app !== 'ifiok-en') {
-    return {
-      valid: false,
-      statusCode: 403,
-      error: 'Payment metadata does not belong to the IFIOK-EN application.',
-    };
-  }
-
-  return { valid: true };
-}
+  return null;
+};
 
 router.get('/status', (_req, res) => {
   res.json({
@@ -136,8 +96,7 @@ router.get('/status', (_req, res) => {
   });
 });
 
-// Exchange browser Pi accessToken with App Studio (/pi/auth/v1/login).
-// Browser-supplied uid/username fields are strictly ignored.
+// Optional badge / profile enrichment endpoint; decoupled so payment flows never depend on it.
 router.post('/auth', async (req, res) => {
   const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
   const appStudioSession =
@@ -203,10 +162,6 @@ router.post('/auth', async (req, res) => {
     const sessionToken = signSessionToken(userId);
     setSessionCookie(res, sessionToken, req);
 
-    console.log(
-      `[PI APPSTUDIO AUTH] verified @${piUser.username} (${piUser.uid}) session=${appStudioSession}`
-    );
-
     return res.json({
       success: true,
       ok: true,
@@ -238,57 +193,61 @@ router.post('/auth', async (req, res) => {
     return res.status(502).json({
       success: false,
       ok: false,
-      error: `Unable to reach App Studio authentication server: ${err instanceof Error ? err.message : String(err)}`,
+      error: `Unable to reach Pi authentication verification: ${err instanceof Error ? err.message : String(err)}`,
     });
   }
 });
 
-// Single-hop fast Server Approval (< 5 seconds) to prevent Pi Wallet "Payment Expired" timeout.
-// Approve FIRST on Pi Testnet Platform API, then save database record.
+// Direct fast Server Approval (< 4s) to api.testnet.minepi.com: zero pre-GET, zero order lookup, zero DB delay before fetch.
 router.post('/approve', optionalAuth, async (req, res) => {
   const paymentId = typeof req.body?.paymentId === 'string' ? req.body.paymentId.trim() : '';
   const verifiedUsername = req.authUser?.pi_username || '';
   const verifiedPiUid = req.authUser?.pi_uid || '';
 
   if (!paymentId) {
-    return res.status(400).json({ success: false, ok: false, error: 'paymentId is required for server approval.' });
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      piStatus: 400,
+      error: 'paymentId is required for server approval.',
+      details: null,
+    });
   }
-
-  console.log('Approve called', { paymentId });
 
   const piKey = getPiApiKey();
   if (!piKey) {
-    console.error('Approve failed', { paymentId, error: 'PI_API_KEY missing' });
     recordSecurityEvent(
       'pi_testnet_missing_api_key',
       'warning',
       req.authUser?.id ?? null,
       req.ip || '',
-      `Approval attempted for ${paymentId} without PI_API_KEY configured`
+      `Approval attempted for ${paymentId} without PI_NETWORK_API_KEY/PI_API_KEY configured`
     );
     return res.status(503).json({
-      success: false,
       ok: false,
-      error: 'PI_API_KEY is not configured on the server. Add your Pi Developer Portal Testnet Server API Key to PI_API_KEY.',
+      success: false,
+      piStatus: 503,
+      error: 'PI_NETWORK_API_KEY / PI_API_KEY is not configured on the server.',
+      details: null,
     });
   }
 
   const startedAt = Date.now();
   try {
-    // Call Pi Testnet /approve immediately (no DB delay and no extra lookup RTT beforehand)
     const approveRes = await fetchWithTimeout(
       `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/approve`,
       {
         method: 'POST',
         headers: { Authorization: `Key ${piKey}` },
       },
-      8000
+      3900
     );
 
+    const piStatus = approveRes.status;
     const rawText = await approveRes.text();
-    let approvedJson: PiPlatformPayment = {};
+    let approvedJson: PiPaymentRecord = {};
     try {
-      approvedJson = rawText ? (JSON.parse(rawText) as PiPlatformPayment) : {};
+      approvedJson = rawText ? (JSON.parse(rawText) as PiPaymentRecord) : {};
     } catch {
       approvedJson = {};
     }
@@ -296,7 +255,6 @@ router.post('/approve', optionalAuth, async (req, res) => {
     const elapsedMs = Date.now() - startedAt;
 
     if (!approveRes.ok) {
-      console.error('Approve failed', { paymentId, status: approveRes.status, elapsedMs, body: rawText.slice(0, 300) });
       db.prepare(`
         INSERT INTO pi_testnet_payments (payment_id, username, pi_uid, user_id, amount_pi, memo, metadata_json, status, error_message)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'failed', ?)
@@ -310,20 +268,33 @@ router.post('/approve', optionalAuth, async (req, res) => {
         verifiedPiUid,
         req.authUser?.id ?? null,
         TESTNET_AMOUNT_PI,
-        'IFIOK-EN Testnet Test',
+        'IFIOK-EN Testnet Payment',
         '{}',
         rawText.slice(0, 400)
       );
-      return res.status(approveRes.status >= 400 && approveRes.status < 500 ? approveRes.status : 502).json({
-        success: false,
+      return res.status(piStatus >= 400 && piStatus < 500 ? piStatus : 502).json({
         ok: false,
-        error: `Pi Server Approval failed (${approveRes.status}): ${rawText || 'Unknown error'}`,
+        success: false,
+        piStatus,
+        error: `Pi Server Approval failed (${piStatus}).`,
+        details: rawText ? rawText.slice(0, 300) : null,
       });
     }
 
-    const validation = validateTestnetPaymentForApp(approvedJson, paymentId, verifiedPiUid || undefined);
-    if (!validation.valid) {
-      console.error('Approve failed', { paymentId, error: validation.error });
+    const bodyRecord = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const catalogCheck = resolveExpectedCompletionAmount(bodyRecord, approvedJson, expressCatalogLookup);
+    if (catalogCheck.ok === false) {
+      return res.status(catalogCheck.statusCode).json({
+        ok: false,
+        success: false,
+        piStatus,
+        error: catalogCheck.error,
+        details: approvedJson,
+      });
+    }
+
+    const validation = validateU2ATestnetPayment(approvedJson, paymentId, catalogCheck.expectedAmountPi);
+    if (validation.valid === false) {
       recordSecurityEvent(
         'pi_testnet_approval_validation_failed',
         'warning',
@@ -331,10 +302,17 @@ router.post('/approve', optionalAuth, async (req, res) => {
         req.ip || '',
         `${paymentId}: ${validation.error}`
       );
-      return res.status(validation.statusCode).json({ success: false, ok: false, error: validation.error });
+      return res.status(validation.statusCode).json({
+        ok: false,
+        success: false,
+        piStatus,
+        error: validation.error,
+        details: approvedJson,
+      });
     }
 
-    const resolvedAmount = typeof approvedJson.amount === 'number' ? approvedJson.amount : TESTNET_AMOUNT_PI;
+    const resolvedAmount =
+      typeof approvedJson.amount === 'number' ? approvedJson.amount : (catalogCheck.expectedAmountPi ?? TESTNET_AMOUNT_PI);
     const resolvedUid = verifiedPiUid || approvedJson.user_uid || '';
 
     db.prepare(`
@@ -354,7 +332,7 @@ router.post('/approve', optionalAuth, async (req, res) => {
       resolvedUid,
       req.authUser?.id ?? null,
       resolvedAmount,
-      approvedJson.memo || 'IFIOK-EN Testnet Test',
+      approvedJson.memo || 'IFIOK-EN Testnet Payment',
       JSON.stringify(approvedJson.metadata || {}),
       JSON.stringify(approvedJson)
     );
@@ -367,12 +345,13 @@ router.post('/approve', optionalAuth, async (req, res) => {
       environment: 'testnet',
     });
 
-    console.log('Approve success', { paymentId, amount: resolvedAmount, elapsedMs });
-
     return res.json({
-      success: true,
       ok: true,
+      success: true,
       approved: true,
+      piStatus,
+      error: null,
+      details: approvedJson,
       paymentId,
       amount: resolvedAmount,
       username: verifiedUsername,
@@ -381,46 +360,34 @@ router.post('/approve', optionalAuth, async (req, res) => {
       elapsedMs,
     });
   } catch (err) {
-    const elapsedMs = Date.now() - startedAt;
-    console.error('Approve failed', { paymentId, elapsedMs, error: err instanceof Error ? err.message : String(err) });
     return res.status(502).json({
-      success: false,
       ok: false,
+      success: false,
+      piStatus: 502,
       error: `Pi Server Approval communication error: ${err instanceof Error ? err.message : String(err)}`,
+      details: null,
     });
   }
 });
 
+// Direct completion to api.testnet.minepi.com: zero pre-GET / order lookup, strict server catalog amount verification.
 router.post('/complete', optionalAuth, async (req, res) => {
-  const paymentId = typeof req.body?.paymentId === 'string' ? req.body.paymentId.trim() : '';
-  const txid = typeof req.body?.txid === 'string' ? req.body.txid.trim() : '';
+  const bodyRecord = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const paymentId = typeof bodyRecord.paymentId === 'string' ? bodyRecord.paymentId.trim() : '';
+  const txid = typeof bodyRecord.txid === 'string' ? bodyRecord.txid.trim() : '';
+  const orderTypeRaw = typeof bodyRecord.orderType === 'string' ? bodyRecord.orderType.trim() : '';
+  const referenceId = Number(bodyRecord.referenceId || 0);
+  const planSlug = typeof bodyRecord.planSlug === 'string' ? bodyRecord.planSlug.trim() : '';
   const verifiedUsername = req.authUser?.pi_username || '';
   const verifiedPiUid = req.authUser?.pi_uid || '';
 
   if (!paymentId || !txid) {
     return res.status(400).json({
-      success: false,
       ok: false,
+      success: false,
+      piStatus: 400,
       error: 'paymentId and txid are required for server completion.',
-    });
-  }
-
-  // Idempotent return if this exact paymentId + txid already completed
-  const existingCompleted = db.prepare(`
-    SELECT payment_id, txid, username, amount_pi FROM pi_testnet_payments WHERE payment_id = ? AND txid = ? AND status = 'completed'
-  `).get(paymentId, txid) as { payment_id: string; txid: string; username: string; amount_pi: number } | undefined;
-  if (existingCompleted) {
-    return res.json({
-      success: true,
-      ok: true,
-      completed: true,
-      alreadyCompleted: true,
-      paymentId: existingCompleted.payment_id,
-      txid: existingCompleted.txid,
-      amount: existingCompleted.amount_pi,
-      username: existingCompleted.username || verifiedUsername,
-      status: 'completed',
-      environment: 'testnet',
+      details: null,
     });
   }
 
@@ -437,68 +404,50 @@ router.post('/complete', optionalAuth, async (req, res) => {
       `Blocked duplicate txid ${txid} for ${paymentId} (already bound to ${duplicateTx.payment_id})`
     );
     return res.status(409).json({
-      success: false,
       ok: false,
+      success: false,
+      piStatus: 409,
       error: 'Duplicate blockchain transaction ID (txid) rejected.',
+      details: null,
     });
   }
 
   const piKey = getPiApiKey();
   if (!piKey) {
     return res.status(503).json({
-      success: false,
       ok: false,
-      error: 'PI_NETWORK_API_KEY is not configured on the server. Add your Pi Developer Portal Testnet Server API Key to PI_NETWORK_API_KEY.',
+      success: false,
+      piStatus: 503,
+      error: 'PI_NETWORK_API_KEY / PI_API_KEY is not configured on the server.',
+      details: null,
     });
   }
 
   const startedAt = Date.now();
   try {
-    // 1. Inspect payment on Pi Platform API first to confirm app ownership & amount === 0.01 before completing
-    const inspectRes = await fetchWithTimeout(
-      `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}`,
-      { headers: { Authorization: `Key ${piKey}` } },
-      7000
+    const completeRes = await fetchWithTimeout(
+      `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/complete`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Key ${piKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ txid }),
+      },
+      9500
     );
 
-    if (!inspectRes.ok) {
-      const errText = await inspectRes.text();
-      return res.status(502).json({
-        success: false,
-        ok: false,
-        error: `Pi Platform API rejected payment verification (${inspectRes.status}): ${errText || 'Not found'}`,
-      });
+    const piStatus = completeRes.status;
+    const rawText = await completeRes.text();
+    let completedJson: PiPaymentRecord = {};
+    try {
+      completedJson = rawText ? (JSON.parse(rawText) as PiPaymentRecord) : {};
+    } catch {
+      completedJson = {};
     }
 
-    const piPayment = (await inspectRes.json()) as PiPlatformPayment;
-    const validation = validateTestnetPaymentForApp(piPayment, paymentId, verifiedPiUid || undefined);
-    if (!validation.valid) {
-      return res.status(validation.statusCode).json({ success: false, ok: false, error: validation.error });
-    }
-    const resolvedAmount = typeof piPayment.amount === 'number' ? piPayment.amount : TESTNET_AMOUNT_PI;
-    if (piPayment.transaction?.txid && piPayment.transaction.txid !== txid) {
-      return res.status(409).json({ success: false, ok: false, error: 'Submitted txid does not match Pi Platform record.' });
-    }
-
-    // 2. Call Pi Platform API /complete with txid (or accept already verified completion)
-    const completeRes =
-      piPayment.status?.developer_completed && (piPayment.status?.transaction_verified || piPayment.transaction?.verified)
-        ? null
-        : await fetchWithTimeout(
-            `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/complete`,
-            {
-              method: 'POST',
-              headers: {
-                Authorization: `Key ${piKey}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({ txid }),
-            },
-            9500
-          );
-
-    if (completeRes && !completeRes.ok) {
-      const errText = await completeRes.text();
+    if (!completeRes.ok) {
       db.prepare(`
         INSERT INTO pi_testnet_payments (payment_id, txid, username, pi_uid, user_id, amount_pi, status, error_message)
         VALUES (?, ?, ?, ?, ?, ?, 'failed', ?)
@@ -511,34 +460,69 @@ router.post('/complete', optionalAuth, async (req, res) => {
         paymentId,
         txid,
         verifiedUsername,
-        verifiedPiUid || piPayment.user_uid || '',
+        verifiedPiUid,
         req.authUser?.id ?? null,
-        resolvedAmount,
-        errText.slice(0, 400)
+        TESTNET_AMOUNT_PI,
+        rawText.slice(0, 400)
       );
 
-      return res.status(502).json({
-        success: false,
+      return res.status(piStatus >= 400 && piStatus < 500 ? piStatus : 502).json({
         ok: false,
-        error: `Pi Server Completion failed (${completeRes.status}): ${errText}`,
+        success: false,
+        piStatus,
+        error: `Pi Server Completion failed (${piStatus}).`,
+        details: rawText ? rawText.slice(0, 300) : null,
       });
     }
 
-    const completedJson = completeRes
-      ? ((await completeRes.json()) as PiPlatformPayment)
-      : piPayment;
+    const catalogCheck = resolveExpectedCompletionAmount(bodyRecord, completedJson, expressCatalogLookup);
+    if (catalogCheck.ok === false) {
+      return res.status(catalogCheck.statusCode).json({
+        ok: false,
+        success: false,
+        piStatus,
+        error: catalogCheck.error,
+        details: completedJson,
+      });
+    }
+
+    const validation = validateU2ATestnetPayment(completedJson, paymentId, catalogCheck.expectedAmountPi);
+    if (validation.valid === false) {
+      return res.status(validation.statusCode).json({
+        ok: false,
+        success: false,
+        piStatus,
+        error: validation.error,
+        details: completedJson,
+      });
+    }
+
+    if (completedJson.transaction?.txid && completedJson.transaction.txid !== txid) {
+      return res.status(409).json({
+        ok: false,
+        success: false,
+        piStatus,
+        error: 'Submitted txid does not match Pi Platform record.',
+        details: completedJson,
+      });
+    }
+
     const txVerified = Boolean(completedJson?.status?.transaction_verified || completedJson?.transaction?.verified);
     const devCompleted = Boolean(completedJson?.status?.developer_completed);
 
     if (!devCompleted || !txVerified) {
       return res.status(400).json({
-        success: false,
         ok: false,
+        success: false,
+        piStatus,
         error: 'Pi Platform did not confirm both developer_completed and transaction_verified on Testnet.',
+        details: completedJson,
       });
     }
 
-    const resolvedUid = verifiedPiUid || completedJson.user_uid || piPayment.user_uid || '';
+    const resolvedAmount =
+      typeof completedJson.amount === 'number' ? completedJson.amount : (catalogCheck.expectedAmountPi ?? TESTNET_AMOUNT_PI);
+    const resolvedUid = verifiedPiUid || completedJson.user_uid || '';
     const existingRow = db.prepare(`SELECT username FROM pi_testnet_payments WHERE payment_id = ?`).get(paymentId) as
       | { username: string }
       | undefined;
@@ -567,10 +551,57 @@ router.post('/complete', optionalAuth, async (req, res) => {
       resolvedUid,
       req.authUser?.id ?? null,
       resolvedAmount,
-      completedJson.memo || piPayment.memo || 'IFIOK-EN Testnet Test',
-      JSON.stringify(completedJson.metadata || piPayment.metadata || {}),
+      completedJson.memo || 'IFIOK-EN Testnet Payment',
+      JSON.stringify(completedJson.metadata || {}),
       JSON.stringify(completedJson)
     );
+
+    const rawType = (orderTypeRaw || completedJson.metadata?.orderType || '') as string;
+    const normalizedType = rawType === 'gig' ? 'service' : rawType;
+    const resolvedRefId = referenceId || Number(completedJson.metadata?.referenceId || 0);
+    const unlockToken =
+      normalizedType && ['course', 'product', 'service', 'subscription'].includes(normalizedType)
+        ? signUnlockToken({
+            itemType: normalizedType as 'course' | 'product' | 'service' | 'subscription',
+            itemId: resolvedRefId,
+            planSlug: planSlug || (typeof completedJson.metadata?.planSlug === 'string' ? completedJson.metadata.planSlug : undefined),
+            paymentId,
+            txid,
+          })
+        : null;
+
+    // Post-settlement local SQLite unlock when user is signed in (never blocks Pi settlement)
+    const userId = req.authUser?.id;
+    if (userId && normalizedType && resolvedRefId > 0 && ['course', 'product'].includes(normalizedType)) {
+      try {
+        db.transaction(() => {
+          const orderRes = db.prepare(`
+            INSERT INTO orders (buyer_user_id, order_type, reference_id, item_title, subtotal_pi, platform_fee_pi, total_pi, status, fulfillment_status)
+            VALUES (?, ?, ?, ?, ?, 0, ?, 'paid', 'unlocked_digital')
+          `).run(
+            userId,
+            normalizedType,
+            resolvedRefId,
+            completedJson.memo || `${normalizedType} #${resolvedRefId}`,
+            resolvedAmount,
+            resolvedAmount
+          );
+          const orderId = Number(orderRes.lastInsertRowid);
+          db.prepare(`
+            INSERT OR REPLACE INTO entitlements (user_id, order_id, item_type, item_id, is_unlocked, unlocked_at)
+            VALUES (?, ?, ?, ?, 1, datetime('now'))
+          `).run(userId, orderId, normalizedType, resolvedRefId);
+          if (normalizedType === 'course') {
+            db.prepare(`
+              INSERT OR REPLACE INTO enrolments (user_id, course_id, progress_percent, status)
+              VALUES (?, ?, 0, 'active')
+            `).run(userId, resolvedRefId);
+          }
+        })();
+      } catch {
+        // Non-fatal SQLite mirror update
+      }
+    }
 
     recordAudit(req.authUser?.id ?? null, 'pi_testnet_completed', 'pi_testnet_payment', paymentId, req.ip || '', {
       paymentId,
@@ -581,28 +612,30 @@ router.post('/complete', optionalAuth, async (req, res) => {
       environment: 'testnet',
     });
 
-    console.log(
-      `[PI TESTNET COMPLETE OK] paymentId=${paymentId} txid=${txid} username=${finalUsername || 'pi-user'} amount=${resolvedAmount} elapsedMs=${elapsedMs}`
-    );
-
     return res.json({
-      success: true,
       ok: true,
+      success: true,
       completed: true,
+      unlocked: true,
+      piStatus,
+      error: null,
+      details: completedJson,
       paymentId,
       txid,
       amount: resolvedAmount,
       username: finalUsername,
+      unlockToken,
       status: 'completed',
       environment: 'testnet',
       elapsedMs,
     });
   } catch (err) {
-    console.error(`[PI TESTNET COMPLETE ERROR] paymentId=${paymentId}`, err);
     return res.status(502).json({
-      success: false,
       ok: false,
+      success: false,
+      piStatus: 502,
       error: `Pi Server Completion error: ${err instanceof Error ? err.message : String(err)}`,
+      details: null,
     });
   }
 });
@@ -612,10 +645,8 @@ router.post('/cancel', optionalAuth, async (req, res) => {
   const verifiedUsername = req.authUser?.pi_username || '';
 
   if (!paymentId) {
-    return res.status(400).json({ success: false, ok: false, error: 'paymentId is required.' });
+    return res.status(400).json({ ok: false, success: false, piStatus: 400, error: 'paymentId is required.', details: null });
   }
-
-  console.log('Cancel called', { paymentId });
 
   const piKey = getPiApiKey();
   if (piKey) {
@@ -637,7 +668,7 @@ router.post('/cancel', optionalAuth, async (req, res) => {
       updated_at = datetime('now')
   `).run(paymentId, verifiedUsername, req.authUser?.id ?? null, TESTNET_AMOUNT_PI);
 
-  return res.json({ success: true, ok: true, cancelled: true, paymentId, environment: 'testnet' });
+  return res.json({ ok: true, success: true, cancelled: true, paymentId, environment: 'testnet' });
 });
 
 router.get('/payments', optionalAuth, async (req, res) => {
@@ -645,7 +676,6 @@ router.get('/payments', optionalAuth, async (req, res) => {
   const isRoleAdmin = Boolean(req.authUser?.roles.some((r) => ['super_admin', 'finance_admin'].includes(r)));
   let authorized = sessionUsername === 'ifiok1967' || isRoleAdmin;
 
-  // Stateless fallback: exchange raw Pi accessToken ONLY via App Studio /pi/auth/v1/login
   if (!authorized) {
     const headerToken =
       typeof req.headers['x-pi-access-token'] === 'string' ? req.headers['x-pi-access-token'].trim() : '';
@@ -663,8 +693,8 @@ router.get('/payments', optionalAuth, async (req, res) => {
 
   if (!authorized) {
     return res.status(403).json({
-      success: false,
       ok: false,
+      success: false,
       error: 'Access Denied - Admin Only (@Ifiok1967)',
     });
   }
@@ -676,7 +706,7 @@ router.get('/payments', optionalAuth, async (req, res) => {
     LIMIT 30
   `).all();
 
-  return res.json({ success: true, ok: true, payments: rows });
+  return res.json({ ok: true, success: true, payments: rows });
 });
 
 export default router;

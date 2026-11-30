@@ -2,18 +2,33 @@ import { apiRequest } from './api.ts';
 import {
   broadcastTokenToAppStudio,
   clearCachedPiStorage,
-  getAppStudioSession,
   isAppStudioEnvironment,
   sendTokenToAppStudio,
   sendTokenToAppStudioNow,
   startAppStudioHeartbeat,
 } from './appStudio.ts';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  SEED_COURSES,
+  SEED_FREELANCE_SERVICES,
+  SEED_MARKET_LISTINGS,
+} from './seed.ts';
 
 export interface PiIncompletePayment {
   identifier?: string;
   user_uid?: string;
   amount?: number;
-  metadata?: { orderId?: number | string; type?: string; app?: string; [key: string]: unknown } | null;
+  metadata?: {
+    orderId?: number | string;
+    orderType?: string;
+    referenceId?: number | string;
+    quantity?: number | string;
+    planSlug?: string;
+    productKey?: string;
+    type?: string;
+    app?: string;
+    [key: string]: unknown;
+  } | null;
   status?: {
     developer_approved?: boolean;
     transaction_verified?: boolean;
@@ -71,6 +86,11 @@ let initialized = false;
 let initPromise: Promise<boolean> | null = null;
 let runtimePiAuth: PiAuthSession | null = null;
 let paymentScopeAuthorized = false;
+
+// Payment lifecycle tracking & approval deduplication per paymentId
+let activePaymentId: string | null = null;
+const approvedPaymentIds = new Set<string>();
+const inFlightApprovals = new Map<string, Promise<void>>();
 
 function notifyPiAuthChanged(session: PiAuthSession | null) {
   if (typeof window !== 'undefined') {
@@ -193,14 +213,16 @@ export function isPiSdkAvailable(): boolean {
   return typeof window !== 'undefined' && Boolean(window.Pi);
 }
 
-export async function initPiTestnet(force = false): Promise<boolean> {
+// Call Pi.init({ version: '2.0' }) strictly once per runtime.
+export async function initPiTestnet(): Promise<boolean> {
   if (!isPiSdkAvailable()) return false;
-  if (!initialized || force) {
+  if (initialized) return true;
+  if (!initPromise) {
     initPromise = (async () => {
       try {
         await withTimeout(
           Promise.resolve(window.Pi!.init({ version: '2.0' })),
-          4000,
+          5000,
           'Pi SDK initialization timed out'
         );
         initialized = true;
@@ -212,13 +234,13 @@ export async function initPiTestnet(force = false): Promise<boolean> {
       }
     })();
   }
-  return initPromise ? initPromise : Promise.resolve(initialized);
+  return initPromise;
 }
 
-export async function waitForPiSdk(timeoutMs = 3500): Promise<boolean> {
+export async function waitForPiSdk(timeoutMs = 4500): Promise<boolean> {
   if (isPiSdkAvailable()) {
     try {
-      return await initPiTestnet(false);
+      return await initPiTestnet();
     } catch {
       return false;
     }
@@ -228,7 +250,7 @@ export async function waitForPiSdk(timeoutMs = 3500): Promise<boolean> {
     await new Promise((r) => setTimeout(r, 120));
     if (isPiSdkAvailable()) {
       try {
-        return await initPiTestnet(false);
+        return await initPiTestnet();
       } catch {
         return false;
       }
@@ -274,92 +296,79 @@ export function getUnlockToken(
   }
 }
 
-export function getPiAuthHeaders(): Record<string, string> {
-  const session = runtimePiAuth || getStoredPiAuth();
-  const headers: Record<string, string> = {};
-  if (session?.sessionToken) {
-    headers.Authorization = `Bearer ${session.sessionToken}`;
+// Clear any stale payment tracking before starting a fresh payment attempt.
+function clearOldPaymentState() {
+  activePaymentId = null;
+  try {
+    window.sessionStorage.removeItem('ifiok_active_payment_id');
+    window.localStorage.removeItem('ifiok_active_payment_id');
+  } catch {
+    // Ignore storage restrictions
   }
-  if (session?.accessToken) {
-    headers['x-pi-access-token'] = session.accessToken;
-  }
-  return headers;
 }
 
 // Unified handler for any incomplete Pi payment discovered during authenticate():
-// Complete if transaction.txid exists, else cancel so stuck prior payments never block new payments.
+// Complete directly via /api/pi/complete if txid exists, else cancel cleanly via /api/pi/cancel.
 export async function handleIncompletePaymentFound(incomplete: PiIncompletePayment): Promise<void> {
   const paymentId = incomplete?.identifier;
   if (!paymentId) return;
 
-  const orderId = incomplete.metadata?.orderId ? Number(incomplete.metadata.orderId) : null;
-  const orderType = typeof incomplete.metadata?.orderType === 'string' ? incomplete.metadata.orderType : undefined;
+  const productKey =
+    typeof incomplete.metadata?.productKey === 'string' ? incomplete.metadata.productKey : undefined;
+  const orderType =
+    typeof incomplete.metadata?.orderType === 'string' ? incomplete.metadata.orderType : undefined;
   const referenceId = incomplete.metadata?.referenceId ? Number(incomplete.metadata.referenceId) : undefined;
   const quantity = incomplete.metadata?.quantity ? Number(incomplete.metadata.quantity) : undefined;
-  const planSlug = typeof incomplete.metadata?.planSlug === 'string' ? incomplete.metadata.planSlug : undefined;
+  const planSlug =
+    typeof incomplete.metadata?.planSlug === 'string' ? incomplete.metadata.planSlug : undefined;
+
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 9000);
-  const headers = { 'Content-Type': 'application/json', ...getPiAuthHeaders() };
 
   try {
     if (incomplete.transaction?.txid) {
       const txid = incomplete.transaction.txid;
-      const res = await fetch(orderId ? '/api/payments/pi/complete' : '/api/pi/complete', {
+      const res = await fetch('/api/pi/complete', {
         method: 'POST',
-        headers,
-        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
           paymentId,
           txid,
-          ...(orderId ? { orderId } : {}),
+          ...(productKey ? { productKey } : {}),
           ...(orderType ? { orderType } : {}),
           ...(referenceId ? { referenceId } : {}),
           ...(quantity ? { quantity } : {}),
           ...(planSlug ? { planSlug } : {}),
         }),
       });
-      if (res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { unlockToken?: string };
-        if (data.unlockToken && orderType && ['course', 'product', 'service', 'subscription'].includes(orderType)) {
-          saveUnlockToken(
-            orderType as 'course' | 'product' | 'service' | 'subscription',
-            referenceId || 0,
-            data.unlockToken,
-            planSlug
-          );
-        }
-      } else if (orderId) {
-        await fetch('/api/pi/complete', {
-          method: 'POST',
-          headers,
-          credentials: 'include',
-          signal: controller.signal,
-          body: JSON.stringify({ paymentId, txid }),
-        }).catch(() => undefined);
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        unlockToken?: string;
+      };
+      if (
+        res.ok &&
+        data.ok !== false &&
+        data.unlockToken &&
+        orderType &&
+        ['course', 'product', 'service', 'subscription'].includes(orderType)
+      ) {
+        saveUnlockToken(
+          orderType as 'course' | 'product' | 'service' | 'subscription',
+          referenceId || 0,
+          data.unlockToken,
+          planSlug
+        );
       }
       return;
     }
 
-    const cancelRes = await fetch(orderId ? '/api/payments/pi/cancel' : '/api/pi/cancel', {
+    await fetch('/api/pi/cancel', {
       method: 'POST',
-      headers,
-      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify({
-        paymentId,
-        ...(orderId ? { orderId } : {}),
-      }),
-    });
-    if (!cancelRes.ok && orderId) {
-      await fetch('/api/pi/cancel', {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        signal: controller.signal,
-        body: JSON.stringify({ paymentId }),
-      }).catch(() => undefined);
-    }
+      body: JSON.stringify({ paymentId }),
+    }).catch(() => undefined);
   } catch {
     // Keep authentication resilient even if stale incomplete payment cleanup fails
   } finally {
@@ -367,64 +376,58 @@ export async function handleIncompletePaymentFound(incomplete: PiIncompletePayme
   }
 }
 
-// Verify Pi accessToken exclusively via IFIOK-EN's own backend (/api/pi/auth) with 10s AbortController timeout.
-async function verifyAccessTokenWithBackend(accessToken: string): Promise<{
-  uid: string;
-  username: string;
-  sessionToken?: string;
-}> {
+// Badge-only non-blocking App Studio / backend profile sync.
+// If this POST fails, log to console.log only — NEVER throw, NEVER show red error box, NEVER block payment.
+function syncAppStudioBadgeNonBlocking(accessToken: string): void {
+  if (typeof window === 'undefined' || !accessToken) return;
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 10000);
 
-  try {
-    const serverResponse = await fetch(getPiAuthEndpoint(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accessToken }),
-      signal: controller.signal,
+  fetch(getPiAuthEndpoint(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessToken }),
+    signal: controller.signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) {
+        console.log('[Pi App Studio Badge] Non-blocking badge verification status:', res.status);
+        return;
+      }
+      const verifyData = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        ok?: boolean;
+        uid?: string;
+        username?: string;
+        sessionToken?: string;
+        piUser?: { uid?: string; username?: string };
+      };
+      const resolvedUid = verifyData.piUser?.uid || verifyData.uid || '';
+      const resolvedUsername = verifyData.piUser?.username || verifyData.username || '';
+      if ((verifyData.success || verifyData.ok) && resolvedUid && resolvedUsername) {
+        const updatedSession: PiAuthSession = {
+          username: resolvedUsername,
+          uid: resolvedUid,
+          accessToken,
+          sessionToken: verifyData.sessionToken,
+          connectedAt: runtimePiAuth?.connectedAt || new Date().toISOString(),
+        };
+        saveStoredPiAuth(updatedSession);
+        sendTokenToAppStudio(accessToken, { uid: resolvedUid, username: resolvedUsername });
+      }
+    })
+    .catch((err) => {
+      console.log('[Pi App Studio Badge] Non-blocking sync skipped:', err instanceof Error ? err.message : String(err));
+    })
+    .finally(() => {
+      window.clearTimeout(timeoutId);
     });
-
-    const verifyData = (await serverResponse.json().catch(() => ({}))) as {
-      success?: boolean;
-      ok?: boolean;
-      error?: string;
-      uid?: string;
-      username?: string;
-      sessionToken?: string;
-      piUser?: { uid?: string; username?: string };
-    };
-
-    const resolvedUid = verifyData.piUser?.uid || verifyData.uid || '';
-    const resolvedUsername = verifyData.piUser?.username || verifyData.username || '';
-    const serverVerified = Boolean(
-      serverResponse.ok && (verifyData.success || verifyData.ok) && resolvedUid && resolvedUsername
-    );
-
-    if (!serverVerified) {
-      throw new Error(
-        verifyData.error || `Server returned HTTP ${serverResponse.status}`
-      );
-    }
-
-    return {
-      uid: resolvedUid,
-      username: resolvedUsername,
-      sessionToken: verifyData.sessionToken,
-    };
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Verification request timed out after 10 seconds');
-    }
-    throw err instanceof Error ? err : new Error(String(err));
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
 }
 
 let inFlightConnectPromise: Promise<PiAuthSession> | null = null;
 
 export async function connectWithPi(
-  scopes: string[] = ['username']
+  scopes: string[] = ['username', 'payments']
 ): Promise<PiAuthSession> {
   if (inFlightConnectPromise) {
     return inFlightConnectPromise;
@@ -440,33 +443,32 @@ export async function connectWithPi(
         }
       }
 
-      const ready = await waitForPiSdk(3500);
+      const ready = await waitForPiSdk(4500);
       if (!ready || !window.Pi) {
         throw new Error(
           'Pi Browser not detected. Open https://ifiok-en.vercel.app inside Pi Browser'
         );
       }
 
-      if (!initialized) {
-        await initPiTestnet(true);
-      }
+      await initPiTestnet();
 
       const auth = await withTimeout(
         window.Pi.authenticate(scopes, handleIncompletePaymentFound),
-        9500,
-        'Pi Browser sign-in timed out after 10 seconds'
+        60000,
+        'Pi Browser sign-in timed out after 60 seconds'
       );
       if (scopes.includes('payments')) {
         paymentScopeAuthorized = true;
       }
 
-      const accessToken = auth?.accessToken;
+      const accessToken = auth?.accessToken || '';
       if (!accessToken) {
         throw new Error('Pi Network did not return an accessToken');
       }
 
-      const verified = await verifyAccessTokenWithBackend(accessToken);
-      const verifiedUser = { uid: verified.uid, username: verified.username };
+      const resolvedUid = (auth.user?.uid || runtimePiAuth?.uid || 'pi-pioneer').trim();
+      const resolvedUsername = (auth.user?.username || runtimePiAuth?.username || 'pioneer').trim();
+      const verifiedUser = { uid: resolvedUid, username: resolvedUsername };
 
       if (typeof window !== 'undefined') {
         window.__PI_ACCESS_TOKEN = accessToken;
@@ -476,19 +478,25 @@ export async function connectWithPi(
         safeSetLocalStorage('pi_user', JSON.stringify(verifiedUser));
       }
 
-      startAppStudioHeartbeat();
-      sendTokenToAppStudioNow();
-      broadcastTokenToAppStudio(accessToken, verifiedUser);
-
       const session: PiAuthSession = {
         username: verifiedUser.username,
         uid: verifiedUser.uid,
         accessToken,
-        sessionToken: verified.sessionToken,
         connectedAt: new Date().toISOString(),
       };
 
       saveStoredPiAuth(session);
+
+      // App Studio / badge sync is strictly non-blocking and never delays or blocks payments
+      try {
+        startAppStudioHeartbeat();
+        sendTokenToAppStudioNow();
+        broadcastTokenToAppStudio(accessToken, verifiedUser);
+      } catch (err) {
+        console.log('[Pi App Studio] Bridge heartbeat notice:', err);
+      }
+      syncAppStudioBadgeNonBlocking(accessToken);
+
       return session;
     } finally {
       inFlightConnectPromise = null;
@@ -537,44 +545,18 @@ export async function logoutPi(): Promise<void> {
 export async function revalidateStoredPiAuth(): Promise<PiAuthSession | null> {
   const cached = getStoredPiAuth();
   if (!cached?.accessToken) return null;
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(getPiAuthEndpoint(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({ accessToken: cached.accessToken }),
-    });
-    if (res.status === 401 || res.status === 403) {
-      saveStoredPiAuth(null);
-      if (typeof window !== 'undefined') {
-        safeRemoveLocalStorage('pi_access_token');
-        safeRemoveLocalStorage('pi_user');
-      }
-      return null;
-    }
-    if (res.ok) {
-      const data = (await res.json().catch(() => ({}))) as {
-        piUser?: { uid: string; username: string };
-      };
-      if (data.piUser?.uid && data.piUser?.username) {
-        sendTokenToAppStudio(cached.accessToken, data.piUser);
-      }
-    }
-  } catch {
-    // Preserve cached session if offline
-  } finally {
-    window.clearTimeout(timer);
-  }
+  syncAppStudioBadgeNonBlocking(cached.accessToken);
   return getStoredPiAuth();
 }
 
 export async function authenticateWithPi() {
-  const session = await connectWithPi(['username']);
+  const session = await connectWithPi(['username', 'payments']);
   return apiRequest<{ user: unknown }>('/api/auth/pi', {
     method: 'POST',
     body: JSON.stringify({ accessToken: session.accessToken }),
+  }).catch((err) => {
+    console.log('[Pi Badge Sync] Optional session exchange skipped:', err);
+    return { user: { pi_username: session.username, pi_uid: session.uid } };
   });
 }
 
@@ -583,6 +565,7 @@ export interface TestnetPaymentSuccess {
   txid: string;
   username: string;
   amount: number;
+  unlockToken?: string;
 }
 
 export class PiPaymentCancelledError extends Error {
@@ -594,116 +577,193 @@ export class PiPaymentCancelledError extends Error {
   }
 }
 
-export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => void): Promise<TestnetPaymentSuccess> {
+export interface ExecutePiPaymentOptions {
+  productKey?: 'test' | 'certificate' | 'boost' | 'circle' | 'care' | 'card' | 'course' | 'product' | 'service' | 'subscription';
+  orderType?: 'product' | 'course' | 'service' | 'subscription' | 'test';
+  referenceId?: number;
+  quantity?: number;
+  planSlug?: string;
+  amount: number;
+  memo: string;
+  metadata?: Record<string, unknown>;
+  onStatusUpdate?: (msg: string) => void;
+}
+
+/**
+ * Unified IFIOK-EN Pi Testnet Payment Engine:
+ * 1. Clear old paymentId first (fresh paymentId every tap)
+ * 2. Check window.Pi + Pi.init({ version: '2.0' }) once
+ * 3. Pi.authenticate(['username', 'payments']) with 60s timeout
+ * 4. Pi.createPayment -> /api/pi/approve { paymentId } first await (<4.2s), deduplicated once per paymentId
+ * 5. /api/pi/complete { paymentId, txid, ...catalogRef } checking (!res.ok || data.ok === false)
+ */
+export async function executePiPayment(options: ExecutePiPaymentOptions): Promise<TestnetPaymentSuccess> {
+  clearOldPaymentState();
+
   const sdkReady = await waitForPiSdk(5000);
   if (!sdkReady || !window.Pi) {
     throw new Error(
-      'Pi SDK requires Pi Browser. Open https://ifiok-en.vercel.app inside Pi Browser to complete the 0.01 Pi test.'
+      'Pi SDK requires Pi Browser. Open https://ifiok-en.vercel.app inside Pi Browser to complete Pi Testnet payment.'
     );
   }
 
-  if (!initialized) {
-    await window.Pi.init({ version: '2.0' });
-    initialized = true;
-  }
+  await initPiTestnet();
 
-  // Ensure server-verified Pi authentication with payments scope is active in current runtime
   let session = runtimePiAuth;
   if (!session || !paymentScopeAuthorized) {
-    onStatusUpdate?.('Authenticating with Pi...');
+    options.onStatusUpdate?.('Authenticating with Pi...');
     session = await connectWithPi(['username', 'payments']);
   }
 
   const verifiedUsername = session.username;
+  options.onStatusUpdate?.('Processing Testnet Payment...');
 
-  onStatusUpdate?.('Processing Testnet Payment...');
+  const paymentMetadata: Record<string, unknown> = {
+    app: 'ifiok-en',
+    direction: 'user_to_app',
+    environment: 'testnet',
+    ...(options.productKey ? { productKey: options.productKey } : {}),
+    ...(options.orderType ? { orderType: options.orderType } : {}),
+    ...(options.referenceId !== undefined ? { referenceId: options.referenceId } : {}),
+    ...(options.quantity ? { quantity: options.quantity } : {}),
+    ...(options.planSlug ? { planSlug: options.planSlug } : {}),
+    ...(options.metadata ?? {}),
+  };
 
   return new Promise<TestnetPaymentSuccess>((resolve, reject) => {
     let settled = false;
     const safeReject = (err: Error) => {
       if (!settled) {
         settled = true;
+        activePaymentId = null;
         reject(err);
       }
     };
     const safeResolve = (result: TestnetPaymentSuccess) => {
       if (!settled) {
         settled = true;
+        activePaymentId = null;
         resolve(result);
       }
+    };
+
+    const approveOnce = async (paymentId: string): Promise<void> => {
+      if (approvedPaymentIds.has(paymentId)) {
+        return;
+      }
+      const existingFlight = inFlightApprovals.get(paymentId);
+      if (existingFlight) {
+        return existingFlight;
+      }
+
+      const promise = (async () => {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 4100);
+        try {
+          const res = await fetch('/api/pi/approve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({ paymentId }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            error?: string;
+          };
+          if (!res.ok || data.ok === false) {
+            throw new Error(data.error || `Server approval failed (${res.status}).`);
+          }
+          approvedPaymentIds.add(paymentId);
+        } catch (err) {
+          throw err instanceof DOMException && err.name === 'AbortError'
+            ? new Error('Server approval request timed out. Please try again.')
+            : err instanceof Error
+              ? err
+              : new Error(String(err));
+        } finally {
+          window.clearTimeout(timer);
+          inFlightApprovals.delete(paymentId);
+        }
+      })();
+
+      inFlightApprovals.set(paymentId, promise);
+      return promise;
     };
 
     try {
       window.Pi!.createPayment(
         {
-          amount: 0.01,
-          memo: 'IFIOK-EN Testnet Test',
-          metadata: { app: 'ifiok-en', type: 'testnet_test', direction: 'user_to_app' },
+          amount: Number(options.amount),
+          memo: options.memo.slice(0, 120),
+          metadata: paymentMetadata,
         },
         {
           onReadyForServerApproval: async (paymentId: string) => {
-            onStatusUpdate?.('Approving on IFIOK-EN server...');
-            const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), 9500);
+            activePaymentId = paymentId;
+            options.onStatusUpdate?.('Approving on IFIOK-EN server...');
             try {
-              const res = await fetch('/api/pi/approve', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...getPiAuthHeaders() },
-                credentials: 'include',
-                signal: controller.signal,
-                body: JSON.stringify({ paymentId }),
-              });
-              const data = (await res.json().catch(() => ({}))) as {
-                success?: boolean;
-                ok?: boolean;
-                error?: string;
-              };
-              if (!res.ok || (!data.success && !data.ok)) {
-                throw new Error(data.error || `Server approval failed (${res.status}).`);
-              }
+              await approveOnce(paymentId);
             } catch (err) {
-              const finalErr =
-                err instanceof DOMException && err.name === 'AbortError'
-                  ? new Error('Server approval request timed out. Please try again.')
-                  : err instanceof Error
-                    ? err
-                    : new Error(String(err));
+              const finalErr = err instanceof Error ? err : new Error(String(err));
               safeReject(finalErr);
               throw finalErr;
-            } finally {
-              window.clearTimeout(timer);
             }
           },
           onReadyForServerCompletion: async (paymentId: string, txid: string) => {
-            onStatusUpdate?.('Completing Testnet Payment...');
+            if (!txid) {
+              safeReject(new Error('Missing blockchain transaction ID (txid) from Pi Wallet.'));
+              return;
+            }
+            options.onStatusUpdate?.('Completing Testnet Payment...');
             const controller = new AbortController();
             const timer = window.setTimeout(() => controller.abort(), 12000);
             try {
               const res = await fetch('/api/pi/complete', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...getPiAuthHeaders() },
-                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
                 signal: controller.signal,
-                body: JSON.stringify({ paymentId, txid }),
+                body: JSON.stringify({
+                  paymentId,
+                  txid,
+                  ...(options.productKey ? { productKey: options.productKey } : {}),
+                  ...(options.orderType ? { orderType: options.orderType } : {}),
+                  ...(options.referenceId !== undefined ? { referenceId: options.referenceId } : {}),
+                  ...(options.quantity ? { quantity: options.quantity } : {}),
+                  ...(options.planSlug ? { planSlug: options.planSlug } : {}),
+                }),
               });
               const data = (await res.json().catch(() => ({}))) as {
-                success?: boolean;
                 ok?: boolean;
-                completed?: boolean;
                 paymentId?: string;
                 txid?: string;
                 username?: string;
                 amount?: number;
+                unlockToken?: string | null;
                 error?: string;
               };
-              if (!res.ok || (!data.success && !data.completed)) {
+              if (!res.ok || data.ok === false) {
                 throw new Error(data.error || `Server completion failed (${res.status}).`);
               }
+
+              if (
+                data.unlockToken &&
+                options.orderType &&
+                ['course', 'product', 'service', 'subscription'].includes(options.orderType)
+              ) {
+                saveUnlockToken(
+                  options.orderType as 'course' | 'product' | 'service' | 'subscription',
+                  options.referenceId || 0,
+                  data.unlockToken,
+                  options.planSlug
+                );
+              }
+
               safeResolve({
                 paymentId: data.paymentId || paymentId,
                 txid: data.txid || txid,
                 username: data.username || verifiedUsername,
-                amount: data.amount ?? 0.01,
+                amount: data.amount ?? options.amount,
+                unlockToken: data.unlockToken ?? undefined,
               });
             } catch (err) {
               const finalErr =
@@ -718,18 +778,21 @@ export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => 
             }
           },
           onCancel: (paymentId: string) => {
-            const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), 6000);
-            fetch('/api/pi/cancel', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...getPiAuthHeaders() },
-              credentials: 'include',
-              signal: controller.signal,
-              body: JSON.stringify({ paymentId }),
-            })
-              .catch(() => undefined)
-              .finally(() => window.clearTimeout(timer));
-            safeReject(new PiPaymentCancelledError(paymentId, 'Cancelled'));
+            const targetId = paymentId || activePaymentId || '';
+            activePaymentId = null;
+            if (targetId) {
+              const controller = new AbortController();
+              const timer = window.setTimeout(() => controller.abort(), 5000);
+              fetch('/api/pi/cancel', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: controller.signal,
+                body: JSON.stringify({ paymentId: targetId }),
+              })
+                .catch(() => undefined)
+                .finally(() => window.clearTimeout(timer));
+            }
+            safeReject(new PiPaymentCancelledError(targetId, 'Cancelled'));
           },
           onError: (error: Error, payment?: unknown) => {
             console.error('[PI PAYMENT ERROR]', error, payment);
@@ -743,6 +806,17 @@ export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => 
   });
 }
 
+export async function runPiTestnetTestPayment(onStatusUpdate?: (msg: string) => void): Promise<TestnetPaymentSuccess> {
+  return executePiPayment({
+    productKey: 'test',
+    orderType: 'test',
+    amount: 0.01,
+    memo: 'IFIOK-EN Pi Testnet Check',
+    metadata: { type: 'testnet_test' },
+    onStatusUpdate,
+  });
+}
+
 export interface PaymentIntentPayload {
   orderType: 'product' | 'course' | 'service' | 'subscription';
   referenceId: number;
@@ -751,6 +825,8 @@ export interface PaymentIntentPayload {
   planSlug?: string;
   shippingInfo?: Record<string, string>;
   expectedFree?: boolean;
+  itemTitle?: string;
+  unitPricePi?: number;
 }
 
 export interface PaymentFlowResult {
@@ -761,185 +837,104 @@ export interface PaymentFlowResult {
   unlockToken?: string;
 }
 
-function makeIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `pi-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-}
-
-async function fetchJsonWithTimeout<T>(url: string, body: unknown, timeoutMs: number): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await apiRequest<T>(url, {
-      method: 'POST',
-      signal: controller.signal,
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Request timed out communicating with IFIOK-EN server.');
-    }
-    throw err;
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
 export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise<PaymentFlowResult> {
-  if (!payload.expectedFree && isPiSdkAvailable() && (!runtimePiAuth || !paymentScopeAuthorized)) {
-    await connectWithPi(['username', 'payments']);
-  }
-
-  const idempotencyKey = makeIdempotencyKey();
-  const { expectedFree: _ignored, ...requestPayload } = payload;
-  let intent: {
-    freeEnrolled?: boolean;
-    message?: string;
-    orderId?: number;
-    amountPi?: number;
-    memo?: string;
-    unlockToken?: string;
-  };
-
-  try {
-    intent = await fetchJsonWithTimeout('/api/payments/create-intent', { ...requestPayload, idempotencyKey }, 10000);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message.toLowerCase() : '';
-    if (isPiSdkAvailable() && (msg.includes('auth') || msg.includes('401') || msg.includes('sign in'))) {
-      await connectWithPi(['username', 'payments']);
-      intent = await fetchJsonWithTimeout('/api/payments/create-intent', { ...requestPayload, idempotencyKey }, 10000);
-    } else {
-      throw err;
-    }
-  }
-
-  if (intent.freeEnrolled) {
-    if (intent.unlockToken) {
-      saveUnlockToken(payload.orderType, payload.referenceId, intent.unlockToken, payload.planSlug);
+  // Free courses unlock immediately without creating a Pi payment
+  if (payload.orderType === 'course' && payload.expectedFree) {
+    const course = SEED_COURSES.find((c) => c.id === payload.referenceId);
+    const title = course?.title || payload.itemTitle || `Course #${payload.referenceId}`;
+    try {
+      const intent = await apiRequest<{
+        freeEnrolled?: boolean;
+        message?: string;
+        unlockToken?: string;
+      }>('/api/payments/create-intent', {
+        method: 'POST',
+        body: JSON.stringify({
+          orderType: 'course',
+          referenceId: payload.referenceId,
+        }),
+      });
+      if (intent.unlockToken) {
+        saveUnlockToken('course', payload.referenceId, intent.unlockToken);
+      }
+      if (intent.freeEnrolled) {
+        return {
+          status: 'free_enrolled',
+          message: intent.message || `Enrolled in free course "${title}".`,
+          unlockToken: intent.unlockToken,
+        };
+      }
+    } catch {
+      // Fall back cleanly on public/serverless sessions without blocking free enrolment
     }
     return {
       status: 'free_enrolled',
-      message: intent.message || 'Enrolment confirmed.',
-      orderId: intent.orderId,
-      unlockToken: intent.unlockToken,
+      message: `Enrolled in free course "${title}". Open Virtual Classroom to start learning.`,
     };
   }
 
-  const ready = await waitForPiSdk(3500);
-  if (!ready || !window.Pi) {
-    await fetchJsonWithTimeout('/api/payments/pi/cancel', { orderId: intent.orderId }, 4000).catch(() => undefined);
+  let amount = 0;
+  let memo = payload.itemTitle || 'IFIOK-EN Payment';
+  const qty = Math.max(1, Math.min(20, Math.floor(Number(payload.quantity) || 1)));
 
-    throw new Error(
-      `Order #${intent.orderId} requires Official Pi Browser Testnet settlement (${intent.amountPi} π). Open https://ifiok-en.vercel.app inside Pi Browser to complete payment.`
-    );
-  }
-
-  if (!runtimePiAuth || !paymentScopeAuthorized) {
-    await connectWithPi(['username', 'payments']);
-  }
-
-  return new Promise<PaymentFlowResult>((resolve, reject) => {
-    let settled = false;
-    const safeReject = (err: Error) => {
-      if (!settled) {
-        settled = true;
-        reject(err);
-      }
-    };
-    const safeResolve = (result: PaymentFlowResult) => {
-      if (!settled) {
-        settled = true;
-        resolve(result);
-      }
-    };
-
-    try {
-      window.Pi!.createPayment(
-        {
-          amount: intent.amountPi!,
-          memo: intent.memo || `IFIOK-EN Order #${intent.orderId}`,
-          metadata: {
-            app: 'ifiok-en',
-            orderId: intent.orderId,
-            orderType: payload.orderType,
-            referenceId: payload.referenceId,
-            ...(payload.quantity ? { quantity: payload.quantity } : {}),
-            ...(payload.planSlug ? { planSlug: payload.planSlug } : {}),
-            direction: 'user_to_app',
-            environment: 'testnet',
-          },
-        },
-        {
-          onReadyForServerApproval: async (paymentId: string) => {
-            try {
-              await fetchJsonWithTimeout(
-                '/api/payments/pi/approve',
-                {
-                  paymentId,
-                  orderId: intent.orderId,
-                  expectedAmountPi: intent.amountPi,
-                },
-                9500
-              );
-            } catch (err) {
-              const finalErr = err instanceof Error ? err : new Error(String(err));
-              safeReject(finalErr);
-              throw finalErr;
-            }
-          },
-          onReadyForServerCompletion: async (paymentId: string, txid: string) => {
-            try {
-              const done = await fetchJsonWithTimeout<{
-                completed: boolean;
-                txid?: string;
-                orderId?: number;
-                unlockToken?: string;
-              }>(
-                '/api/payments/pi/complete',
-                {
-                  paymentId,
-                  txid,
-                  orderId: intent.orderId,
-                  orderType: payload.orderType,
-                  referenceId: payload.referenceId,
-                  quantity: payload.quantity,
-                  planSlug: payload.planSlug,
-                },
-                12000
-              );
-              if (done.unlockToken) {
-                saveUnlockToken(payload.orderType, payload.referenceId, done.unlockToken, payload.planSlug);
-              }
-              const resolvedOrderId = done.orderId || intent.orderId;
-              safeResolve({
-                status: 'completed',
-                message: `Testnet Pi payment verified and completed (Order #${resolvedOrderId}).`,
-                txid: done.txid || txid,
-                orderId: resolvedOrderId,
-                unlockToken: done.unlockToken,
-              });
-            } catch (err) {
-              safeReject(err instanceof Error ? err : new Error(String(err)));
-            }
-          },
-          onCancel: async (paymentId: string) => {
-            await fetchJsonWithTimeout(
-              '/api/payments/pi/cancel',
-              { paymentId, orderId: intent.orderId },
-              6000
-            ).catch(() => undefined);
-            safeReject(new Error('Pi payment was cancelled.'));
-          },
-          onError: (error: Error, payment?: unknown) => {
-            console.error('[PI PAYMENT ERROR]', error, payment);
-            safeReject(new Error(error?.message || 'Unable to complete Pi payment. Please try again.'));
-          },
-        }
-      );
-    } catch (err) {
-      safeReject(err instanceof Error ? err : new Error('Unable to launch Pi Wallet payment.'));
+  if (payload.orderType === 'course') {
+    const course = SEED_COURSES.find((c) => c.id === payload.referenceId);
+    const price = course ? Number(course.price_pi) : Number(payload.unitPricePi || 0);
+    if (!price || price <= 0) {
+      throw new Error('Selected course price is unavailable for Pi checkout.');
     }
+    amount = Number(price.toFixed(4));
+    memo = `Course Enrolment: ${course?.title || payload.itemTitle || `#${payload.referenceId}`}`;
+  } else if (payload.orderType === 'product') {
+    const prod = SEED_MARKET_LISTINGS.find((p) => p.id === payload.referenceId);
+    const unitPrice = prod ? Number(prod.price_pi) : Number(payload.unitPricePi || 0);
+    if (!unitPrice || unitPrice <= 0) {
+      throw new Error('Selected product price is unavailable for Pi checkout.');
+    }
+    const subtotal = unitPrice * qty;
+    const feePct = Number(DEFAULT_PLATFORM_SETTINGS.marketplaceCommissionPct || 5);
+    amount = Number((subtotal + (subtotal * feePct) / 100).toFixed(4));
+    memo = `${prod?.title || payload.itemTitle || `Product #${payload.referenceId}`} (x${qty})`;
+  } else if (payload.orderType === 'service') {
+    if (!payload.brief || payload.brief.trim().length < 5) {
+      throw new Error('Please include a short project brief (at least 5 characters).');
+    }
+    const svc = SEED_FREELANCE_SERVICES.find((s) => s.id === payload.referenceId);
+    const basePrice = svc ? Number(svc.price_pi) : Number(payload.unitPricePi || 0);
+    if (!basePrice || basePrice <= 0) {
+      throw new Error('Selected freelance service price is unavailable for Pi checkout.');
+    }
+    const escrowPct = Number(DEFAULT_PLATFORM_SETTINGS.freelanceCommissionPct || 8);
+    amount = Number((basePrice + (basePrice * escrowPct) / 100).toFixed(4));
+    memo = `Freelance Service: ${svc?.title || payload.itemTitle || `#${payload.referenceId}`}`;
+  } else if (payload.orderType === 'subscription') {
+    const prices: Record<string, number> = {
+      pro_creator: Number(DEFAULT_PLATFORM_SETTINGS.subscriptionProPi || 12),
+      verified_business: Number(DEFAULT_PLATFORM_SETTINGS.subscriptionBusinessPi || 35),
+      enterprise: Number(DEFAULT_PLATFORM_SETTINGS.subscriptionEnterprisePi || 90),
+    };
+    const subPrice = payload.planSlug ? prices[payload.planSlug] : 0;
+    if (!subPrice) {
+      throw new Error('Invalid subscription plan selected.');
+    }
+    amount = Number(subPrice.toFixed(4));
+    memo = `IFIOK-EN Subscription (${(payload.planSlug || '').replace('_', ' ')})`;
+  }
+
+  const receipt = await executePiPayment({
+    productKey: payload.orderType,
+    orderType: payload.orderType,
+    referenceId: payload.referenceId,
+    quantity: qty,
+    planSlug: payload.planSlug,
+    amount,
+    memo,
   });
+
+  return {
+    status: 'completed',
+    message: `Testnet Pi payment verified and completed (TXID ${receipt.txid.slice(0, 12)}...).`,
+    txid: receipt.txid,
+    unlockToken: receipt.unlockToken,
+  };
 }

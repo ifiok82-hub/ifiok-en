@@ -134,7 +134,9 @@ export function GlobalAcademyHub({
   }, [initialSubView]);
 
   const loadClassroom = async (courseId: number) => {
-    if (!user) {
+    const targetCourse = courses.find((c) => c.id === courseId);
+    const hasUnlockToken = Boolean(getUnlockToken('course', courseId));
+    if (!user && !hasUnlockToken && targetCourse && Number(targetCourse.price_pi) > 0) {
       onRequireAuth();
       return;
     }

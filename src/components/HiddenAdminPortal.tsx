@@ -1,10 +1,9 @@
 import { ArrowLeft, Lock, LogIn, LogOut, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import type { PiAuthSession, TestnetPaymentSuccess } from '../lib/pi.ts';
+import type { PiAuthSession } from '../lib/pi.ts';
 import type { AppView, UserProfile } from '../types/platform.ts';
 import { AdminDashboard } from './AdminDashboard.tsx';
 import { BrandLogo } from './BrandLogo.tsx';
-import { PiTestnetPaymentButton } from './PiTestnetPaymentButton.tsx';
 
 interface PiTestnetPaymentRow {
   id: number | string;
@@ -106,26 +105,6 @@ export function HiddenAdminPortal({
     } finally {
       setConnecting(false);
     }
-  };
-
-  const handlePaymentSuccess = (receipt: TestnetPaymentSuccess) => {
-    setPayments((prev) => {
-      const filtered = prev.filter((p) => p.payment_id !== receipt.paymentId);
-      return [
-        {
-          id: `live-${Date.now()}`,
-          payment_id: receipt.paymentId,
-          txid: receipt.txid,
-          username: receipt.username,
-          amount_pi: receipt.amount,
-          status: 'completed',
-          environment: 'testnet',
-          created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
-        },
-        ...filtered,
-      ];
-    });
-    void loadPayments();
   };
 
   // Gate 1: Secret unlock check
@@ -297,12 +276,7 @@ export function HiddenAdminPortal({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-8">
-        {/* Section 1: Pi Developer Portal - Sandbox Testnet Verification */}
-        <section className="space-y-3">
-          <PiTestnetPaymentButton onPaymentSuccess={handlePaymentSuccess} />
-        </section>
-
-        {/* Section 2: Last Testnet Payments from pi_testnet_payments */}
+        {/* Last Testnet Payments from pi_testnet_payments */}
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D152B] overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -328,7 +302,7 @@ export function HiddenAdminPortal({
             <div className="p-6 text-sm text-slate-500 dark:text-slate-400">
               {loadingPayments
                 ? 'Loading Testnet payment history...'
-                : 'No Testnet payments recorded yet. Click "Pay 0.01 Pi - Testnet Test" above to run a live verification.'}
+                : 'No Testnet payments recorded yet. Use the Pay 0.01 Pi - Testnet Test button in the footer to run a live verification.'}
             </div>
           ) : (
             <div className="overflow-x-auto">

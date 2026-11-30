@@ -44,6 +44,7 @@ import type {
 } from '../types/platform.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 import type { PolicyKey } from './LegalModal.tsx';
+import { PiTestnetPaymentButton } from './PiTestnetPaymentButton.tsx';
 
 interface HomePageProps {
   summary: PublicSummary | null;
@@ -1147,7 +1148,11 @@ export function HomePage({
           </div>
         </div>
 
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 mt-10 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 mt-8">
+          <PiTestnetPaymentButton compact />
+        </div>
+
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
           <span>© {new Date().getFullYear()} IFIOK-EN Global Digital Empowerment Network.</span>
           <span>Pi Network is the exclusive platform payment method (Testnet Active). Reference rates are informational only.</span>
         </div>

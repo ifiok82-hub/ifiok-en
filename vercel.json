@@ -1,6 +1,26 @@
 {
   "rewrites": [
     {
+      "source": "/api/auth/:path*",
+      "destination": "/api/app/auth/:path*"
+    },
+    {
+      "source": "/api/divisions/:path*",
+      "destination": "/api/app/divisions/:path*"
+    },
+    {
+      "source": "/api/payments/:path*",
+      "destination": "/api/app/payments/:path*"
+    },
+    {
+      "source": "/api/admin/:path*",
+      "destination": "/api/app/admin/:path*"
+    },
+    {
+      "source": "/api/dashboard/:path*",
+      "destination": "/api/app/dashboard/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|\\.well-known/|pi-app-validation\\.txt|validation-key\\.txt|robots\\.txt|sitemap\\.xml|manifest\\.json).*)",
       "destination": "/index.html"
     }
@@ -33,7 +53,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://sdk.minepi.com https://*.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://socialchain.app https://api.testnet.minepi.com https: wss:; frame-src 'self' https://socialchain.app https://*.minepi.com https://*.pinet.com https://*.pi.app https://*.pi-browser.app https://*.piappengine.com; frame-ancestors 'self' https://*.minepi.com https://*.pinet.com https://*.pi.app https://*.pi-browser.app https://app-studio.minepi.com https://*.vercel.app"
+          "value": "default-src 'self'; script-src 'self' https://sdk.minepi.com https://*.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sdk.minepi.com https://api.testnet.minepi.com https://socialchain.app https://*.minepi.com https://*.piappengine.com https: wss:; frame-src 'self' https://sdk.minepi.com https://socialchain.app https://*.minepi.com https://*.pinet.com https://*.pi.app https://*.pi-browser.app https://*.piappengine.com; frame-ancestors 'self' https://socialchain.app https://*.minepi.com https://*.pinet.com https://*.pi.app https://*.pi-browser.app https://*.piappengine.com https://*.vercel.app"
         }
       ]
     }

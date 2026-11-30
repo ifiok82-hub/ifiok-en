@@ -57,7 +57,7 @@ import {
   MARKET_SUITES,
   OPPORTUNITY_TYPES,
 } from '../lib/i18n.ts';
-import { getStoredPiAuth, getUnlockToken, isPiSdkAvailable, startPiPaymentFlow } from '../lib/pi.ts';
+import { getUnlockToken, startPiPaymentFlow } from '../lib/pi.ts';
 import type {
   AcademySubView,
   BusinessProfile,
@@ -488,11 +488,9 @@ export function DivisionsView({
     }
   };
 
-  const canAttemptPiFlow = Boolean(user || getStoredPiAuth() || isPiSdkAvailable());
-
   const handleAccessUnlocked = async (itemType: 'product' | 'course', itemId: number) => {
     const unlockToken = getUnlockToken(itemType, itemId);
-    if (!canAttemptPiFlow && !unlockToken) {
+    if (!user && !unlockToken) {
       onRequireAuth();
       return;
     }
@@ -595,10 +593,6 @@ export function DivisionsView({
   };
 
   const handleEnrolCourse = async (course: Course) => {
-    if (!canAttemptPiFlow) {
-      onRequireAuth();
-      return;
-    }
     if (payingCourseId === course.id) return;
     setPayingCourseId(course.id);
     try {
@@ -606,6 +600,8 @@ export function DivisionsView({
         orderType: 'course',
         referenceId: course.id,
         expectedFree: Number(course.price_pi) === 0,
+        itemTitle: course.title,
+        unitPricePi: Number(course.price_pi),
       });
       notify('ok', res.message);
       onRefreshSummary();
@@ -625,6 +621,8 @@ export function DivisionsView({
         orderType: 'service',
         referenceId: hireService.id,
         brief: actionNote,
+        itemTitle: hireService.title,
+        unitPricePi: Number(hireService.price_pi),
       });
       notify('ok', res.message);
       setHireService(null);
@@ -706,10 +704,6 @@ export function DivisionsView({
   };
 
   const handleCheckoutItem = async (item: CartItem) => {
-    if (!canAttemptPiFlow) {
-      onRequireAuth();
-      return;
-    }
     if (payingCartId === item.product.id) return;
     setPayingCartId(item.product.id);
     try {
@@ -717,6 +711,8 @@ export function DivisionsView({
         orderType: 'product',
         referenceId: item.product.id,
         quantity: item.quantity,
+        itemTitle: item.product.title,
+        unitPricePi: Number(item.product.price_pi),
       });
       notify('ok', res.message);
       setCart((prev) => prev.filter((c) => c.product.id !== item.product.id));
@@ -1358,7 +1354,6 @@ export function DivisionsView({
                             <button
                               type="button"
                               onClick={() => {
-                                if (!canAttemptPiFlow) return onRequireAuth();
                                 setActionNote('');
                                 setHireService(s);
                               }}

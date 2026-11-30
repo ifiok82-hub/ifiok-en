@@ -8,7 +8,18 @@ import {
 } from '../../src/lib/seed.ts';
 import { buildValidPdf } from './documentBuilder.ts';
 
-export const PI_TESTNET_API_BASE = 'https://api.testnet.minepi.com/v2';
+export const PI_PLATFORM_API_BASE = 'https://api.testnet.minepi.com/v2';
+export const PI_TESTNET_API_BASE = PI_PLATFORM_API_BASE;
+
+export const FIXED_CATALOG_PRICES_PI: Record<string, number> = {
+  test: 0.01,
+  testnet_test: 0.01,
+  certificate: 0.3,
+  boost: 0.2,
+  circle: 0.5,
+  care: 0.5,
+  card: 0.2,
+};
 
 const ALLOWED_ORIGINS = new Set([
   'https://ifiok-en.vercel.app',
@@ -31,6 +42,7 @@ export interface PiPaymentRecord {
   metadata?: {
     app?: string;
     type?: string;
+    productKey?: string;
     orderId?: number | string;
     orderType?: string;
     referenceId?: number | string;
@@ -94,7 +106,7 @@ export function sendJson(res: VercelRes, statusCode: number, payload: unknown) {
 }
 
 export function getPiApiKey(): string {
-  return process.env.PI_API_KEY?.trim() || process.env.PI_NETWORK_API_KEY?.trim() || '';
+  return process.env.PI_NETWORK_API_KEY?.trim() || process.env.PI_API_KEY?.trim() || '';
 }
 
 function getHmacSecret(): string | null {
@@ -174,7 +186,8 @@ export type CatalogIntentResult =
     };
 
 export function resolveCatalogIntent(body: Record<string, unknown>): CatalogIntentResult {
-  const orderType = typeof body.orderType === 'string' ? body.orderType.trim() : '';
+  const orderTypeRaw = typeof body.orderType === 'string' ? body.orderType.trim() : '';
+  const orderType = orderTypeRaw === 'gig' ? 'service' : orderTypeRaw;
   const referenceId = Number(body.referenceId || 0);
   const quantity = Math.max(1, Math.min(20, Math.floor(Number(body.quantity) || 1)));
   const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
@@ -308,20 +321,44 @@ export function resolveCatalogIntent(body: Record<string, unknown>): CatalogInte
   return { ok: false, statusCode: 400, error: 'Unsupported order type.' };
 }
 
+export type CustomCatalogPriceLookup = (params: {
+  orderType: string;
+  referenceId: number;
+  quantity: number;
+  planSlug: string;
+}) => number | null;
+
+// Strictly resolves expected Pi amount from authoritative server catalog — NEVER trusts frontend amount fields.
 export function resolveExpectedCompletionAmount(
   body: Record<string, unknown>,
-  payment?: PiPaymentRecord
+  payment?: PiPaymentRecord,
+  customLookup?: CustomCatalogPriceLookup
 ): { ok: true; expectedAmountPi?: number } | { ok: false; statusCode: number; error: string } {
-  if (payment?.metadata?.type === 'testnet_test') {
-    return { ok: true, expectedAmountPi: 0.01 };
+  const rawProductKey = (
+    (typeof payment?.metadata?.productKey === 'string' && payment.metadata.productKey.trim()) ||
+    (typeof payment?.metadata?.type === 'string' && payment.metadata.type.trim()) ||
+    (typeof body.productKey === 'string' && body.productKey.trim()) ||
+    ''
+  ).toLowerCase();
+
+  if (rawProductKey && Object.prototype.hasOwnProperty.call(FIXED_CATALOG_PRICES_PI, rawProductKey)) {
+    return { ok: true, expectedAmountPi: FIXED_CATALOG_PRICES_PI[rawProductKey] };
   }
-  const rawOrderType =
+
+  const rawOrderType = (
     (typeof payment?.metadata?.orderType === 'string' && payment.metadata.orderType.trim()) ||
     (typeof body.orderType === 'string' && body.orderType.trim()) ||
-    '';
+    ''
+  ).toLowerCase();
+
+  if (rawOrderType && Object.prototype.hasOwnProperty.call(FIXED_CATALOG_PRICES_PI, rawOrderType)) {
+    return { ok: true, expectedAmountPi: FIXED_CATALOG_PRICES_PI[rawOrderType] };
+  }
+
   if (!rawOrderType) {
     return { ok: true, expectedAmountPi: undefined };
   }
+
   const referenceId = Number(payment?.metadata?.referenceId ?? body.referenceId ?? 0);
   const quantity = Math.max(1, Math.min(20, Math.floor(Number(payment?.metadata?.quantity ?? body.quantity) || 1)));
   const planSlug =
@@ -336,10 +373,23 @@ export function resolveExpectedCompletionAmount(
     planSlug,
     brief: 'verified_completion',
   });
-  if (intent.ok === false) {
-    return { ok: false, statusCode: intent.statusCode, error: intent.error };
+  if (intent.ok) {
+    return { ok: true, expectedAmountPi: intent.amountPi };
   }
-  return { ok: true, expectedAmountPi: intent.amountPi };
+
+  if (customLookup) {
+    const customAmount = customLookup({
+      orderType: rawOrderType === 'gig' ? 'service' : rawOrderType,
+      referenceId,
+      quantity,
+      planSlug,
+    });
+    if (typeof customAmount === 'number' && customAmount > 0) {
+      return { ok: true, expectedAmountPi: Number(customAmount.toFixed(4)) };
+    }
+  }
+
+  return { ok: false, statusCode: intent.statusCode, error: intent.error };
 }
 
 export function validateU2ATestnetPayment(
@@ -371,12 +421,20 @@ export function validateU2ATestnetPayment(
       error: `Invalid Pi payment amount (${payment.amount ?? 'unknown'}).`,
     };
   }
-  if (payment.metadata?.type === 'testnet_test' && Math.abs(payment.amount - 0.01) > 0.00001) {
-    return {
-      valid: false,
-      statusCode: 400,
-      error: `Expected 0.01 Pi for Testnet test, received ${payment.amount}.`,
-    };
+  const metaProductKey = (
+    (typeof payment.metadata?.productKey === 'string' && payment.metadata.productKey.trim()) ||
+    (typeof payment.metadata?.type === 'string' && payment.metadata.type.trim()) ||
+    ''
+  ).toLowerCase();
+  if (metaProductKey && Object.prototype.hasOwnProperty.call(FIXED_CATALOG_PRICES_PI, metaProductKey)) {
+    const fixedExpected = FIXED_CATALOG_PRICES_PI[metaProductKey];
+    if (Math.abs(payment.amount - fixedExpected) > 0.0001) {
+      return {
+        valid: false,
+        statusCode: 400,
+        error: `Catalog amount mismatch for ${metaProductKey} (expected ${fixedExpected} Pi, received ${payment.amount} Pi).`,
+      };
+    }
   }
   if (typeof expectedAmountPi === 'number' && expectedAmountPi > 0) {
     if (Math.abs(payment.amount - expectedAmountPi) > 0.0001) {

@@ -1,7 +1,6 @@
-import { AlertCircle, CheckCircle2, Loader2, LogIn, RotateCcw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
-  connectWithPi,
   getStoredPiAuth,
   PI_AUTH_EVENT,
   PiPaymentCancelledError,
@@ -35,32 +34,6 @@ export function PiTestnetPaymentButton({ compact = false, onPaymentSuccess }: Pi
       window.removeEventListener('storage', syncAuth);
     };
   }, []);
-
-  const handleConnectClick = async () => {
-    if (state.status === 'loading') return;
-    setState({ status: 'loading', label: 'Signing in...' });
-    let succeeded = false;
-    try {
-      const session = await connectWithPi(['username']);
-      setPiAuth(session);
-      succeeded = true;
-      setState({ status: 'idle' });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : 'Unable to connect with Pi';
-      setState({
-        status: 'error',
-        message: `Sign-in failed: ${reason}. Tap to try again.`,
-      });
-    } finally {
-      if (!succeeded) {
-        setState((prev) =>
-          prev.status === 'loading'
-            ? { status: 'error', message: 'Sign-in failed: Request ended unexpectedly. Tap to try again.' }
-            : prev
-        );
-      }
-    }
-  };
 
   const handlePayTestnet = async () => {
     if (state.status === 'loading') return;
@@ -96,23 +69,11 @@ export function PiTestnetPaymentButton({ compact = false, onPaymentSuccess }: Pi
           <span>Pi Developer Portal - Sandbox Testnet Verification</span>
         </span>
         <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
-          {piAuth ? `Connected: @${piAuth.username}` : 'Not Connected - Tap Connect with Pi'}
+          {piAuth ? `Connected: @${piAuth.username}` : 'Pi Testnet Ready'}
         </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
-        {!piAuth && (
-          <button
-            type="button"
-            onClick={handleConnectClick}
-            disabled={state.status === 'loading'}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-lg text-sm font-bold border border-purple-700 dark:border-amber-400 text-purple-800 dark:text-amber-300 hover:bg-purple-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60"
-          >
-            <LogIn className="w-4 h-4 shrink-0" />
-            <span>Connect with Pi</span>
-          </button>
-        )}
-
         <button
           type="button"
           onClick={handlePayTestnet}

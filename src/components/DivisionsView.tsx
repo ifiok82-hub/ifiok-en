@@ -186,6 +186,7 @@ export function DivisionsView({
   const [downloadingAsset, setDownloadingAsset] = useState(false);
   const [payingCourseId, setPayingCourseId] = useState<number | null>(null);
   const [payingCartId, setPayingCartId] = useState<number | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
   const [payingService, setPayingService] = useState(false);
   const [subMode, setSubMode] = useState<'primary' | 'onboarding'>('primary');
 
@@ -593,8 +594,10 @@ export function DivisionsView({
   };
 
   const handleEnrolCourse = async (course: Course) => {
-    if (payingCourseId === course.id) return;
+    if (payingCourseId !== null) return;
     setPayingCourseId(course.id);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
       const res = await startPiPaymentFlow({
         orderType: 'course',
@@ -602,12 +605,20 @@ export function DivisionsView({
         expectedFree: Number(course.price_pi) === 0,
         itemTitle: course.title,
         unitPricePi: Number(course.price_pi),
+        signal: controller.signal,
       });
       notify('ok', res.message);
       onRefreshSummary();
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Course enrolment could not complete.');
+      const reason =
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Payment timed out after 15 seconds'
+          : err instanceof Error
+            ? err.message
+            : 'Course enrolment could not complete';
+      notify('err', `Payment failed: ${reason}. Tap to try again.`);
     } finally {
+      window.clearTimeout(timeoutId);
       setPayingCourseId(null);
     }
   };
@@ -616,6 +627,8 @@ export function DivisionsView({
     e.preventDefault();
     if (!hireService || payingService) return;
     setPayingService(true);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
       const res = await startPiPaymentFlow({
         orderType: 'service',
@@ -623,14 +636,22 @@ export function DivisionsView({
         brief: actionNote,
         itemTitle: hireService.title,
         unitPricePi: Number(hireService.price_pi),
+        signal: controller.signal,
       });
       notify('ok', res.message);
       setHireService(null);
       setActionNote('');
       onRefreshSummary();
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Project initiation failed.');
+      const reason =
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Payment timed out after 15 seconds'
+          : err instanceof Error
+            ? err.message
+            : 'Project initiation failed';
+      notify('err', `Payment failed: ${reason}. Tap to try again.`);
     } finally {
+      window.clearTimeout(timeoutId);
       setPayingService(false);
     }
   };
@@ -691,6 +712,7 @@ export function DivisionsView({
   };
 
   const addToCart = (product: Product) => {
+    setCartError(null);
     setCart((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
       if (existing) {
@@ -704,8 +726,11 @@ export function DivisionsView({
   };
 
   const handleCheckoutItem = async (item: CartItem) => {
-    if (payingCartId === item.product.id) return;
+    if (payingCartId !== null) return;
+    setCartError(null);
     setPayingCartId(item.product.id);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
       const res = await startPiPaymentFlow({
         orderType: 'product',
@@ -713,14 +738,24 @@ export function DivisionsView({
         quantity: item.quantity,
         itemTitle: item.product.title,
         unitPricePi: Number(item.product.price_pi),
+        signal: controller.signal,
       });
       notify('ok', res.message);
       setCart((prev) => prev.filter((c) => c.product.id !== item.product.id));
       loadTab();
       onRefreshSummary();
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Checkout could not complete.');
+      const reason =
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Payment timed out after 15 seconds'
+          : err instanceof Error
+            ? err.message
+            : 'Checkout could not complete';
+      const errMsg = `Payment failed: ${reason}. Tap to try again.`;
+      setCartError(errMsg);
+      notify('err', errMsg);
     } finally {
+      window.clearTimeout(timeoutId);
       setPayingCartId(null);
     }
   };
@@ -3036,10 +3071,25 @@ export function DivisionsView({
             <div className="space-y-4 overflow-y-auto">
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
                 <h3 className="font-display font-bold text-lg text-slate-950 dark:text-white">Marketplace Cart</h3>
-                <button type="button" onClick={() => setCartOpen(false)} className="cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartError(null);
+                    setCartOpen(false);
+                  }}
+                  className="cursor-pointer"
+                >
                   <X className="w-5 h-5" />
                 </button>
               </div>
+              {cartError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200"
+                >
+                  {cartError}
+                </div>
+              )}
               {cart.length === 0 ? (
                 <p className="text-sm text-slate-500 py-8 text-center">Your cart is empty.</p>
               ) : (
@@ -3060,21 +3110,22 @@ export function DivisionsView({
                         </div>
                         <button
                           type="button"
+                          disabled={payingCartId !== null}
                           onClick={() => setCart((prev) => prev.filter((c) => c.product.id !== item.product.id))}
-                          className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                          className="text-slate-400 hover:text-rose-500 cursor-pointer disabled:opacity-40"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                       <button
                         type="button"
-                        disabled={payingCartId === item.product.id}
+                        disabled={payingCartId !== null}
                         onClick={() => handleCheckoutItem(item)}
-                        className="w-full py-2 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        className="w-full py-2.5 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
                         {payingCartId === item.product.id
                           ? 'Processing Pi Payment...'
-                          : `PAY WITH PI (${(item.product.price_pi * item.quantity * 1.05).toFixed(2)} π Testnet incl. 5% fee)`}
+                          : `Pay with Pi (${(item.product.price_pi * item.quantity * 1.05).toFixed(2)} π Testnet incl. 5% fee)`}
                       </button>
                     </div>
                   ))}

@@ -51,7 +51,7 @@ export interface PiAuthSession {
 }
 
 interface PiSDK {
-  init: (config: { version: string }) => void | Promise<void>;
+  init: (config: { version: string; sandbox?: boolean }) => void | Promise<void>;
   authenticate: (
     scopes: string[],
     onIncompletePaymentFound: (payment: PiIncompletePayment) => void
@@ -193,7 +193,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string)
   });
 }
 
-function getPiAuthEndpoint(): string {
+function getPiApiUrl(endpoint: 'auth' | 'approve' | 'complete' | 'cancel'): string {
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
     if (
@@ -203,17 +203,21 @@ function getPiAuthEndpoint(): string {
       host.endsWith('.vercel.app') ||
       host.endsWith('.pinet.com')
     ) {
-      return '/api/pi/auth';
+      return `/api/pi/${endpoint}`;
     }
   }
-  return 'https://ifiok-en.vercel.app/api/pi/auth';
+  return `https://ifiok-en.vercel.app/api/pi/${endpoint}`;
+}
+
+function getPiAuthEndpoint(): string {
+  return getPiApiUrl('auth');
 }
 
 export function isPiSdkAvailable(): boolean {
   return typeof window !== 'undefined' && Boolean(window.Pi);
 }
 
-// Call Pi.init({ version: '2.0' }) strictly once per runtime.
+// Call Pi.init({ version: '2.0', sandbox: true }) strictly once per runtime.
 export async function initPiTestnet(): Promise<boolean> {
   if (!isPiSdkAvailable()) return false;
   if (initialized) return true;
@@ -221,7 +225,7 @@ export async function initPiTestnet(): Promise<boolean> {
     initPromise = (async () => {
       try {
         await withTimeout(
-          Promise.resolve(window.Pi!.init({ version: '2.0' })),
+          Promise.resolve(window.Pi!.init({ version: '2.0', sandbox: true })),
           5000,
           'Pi SDK initialization timed out'
         );
@@ -328,7 +332,7 @@ export async function handleIncompletePaymentFound(incomplete: PiIncompletePayme
   try {
     if (incomplete.transaction?.txid) {
       const txid = incomplete.transaction.txid;
-      const res = await fetch('/api/pi/complete', {
+      const res = await fetch(getPiApiUrl('complete'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -363,7 +367,7 @@ export async function handleIncompletePaymentFound(incomplete: PiIncompletePayme
       return;
     }
 
-    await fetch('/api/pi/cancel', {
+    await fetch(getPiApiUrl('cancel'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
@@ -443,7 +447,7 @@ export async function connectWithPi(
         }
       }
 
-      const ready = await waitForPiSdk(4500);
+      const ready = await waitForPiSdk(3500);
       if (!ready || !window.Pi) {
         throw new Error(
           'Pi Browser not detected. Open https://ifiok-en.vercel.app inside Pi Browser'
@@ -454,8 +458,8 @@ export async function connectWithPi(
 
       const auth = await withTimeout(
         window.Pi.authenticate(scopes, handleIncompletePaymentFound),
-        60000,
-        'Pi Browser sign-in timed out after 60 seconds'
+        15000,
+        'Pi Browser sign-in timed out. Please try again.'
       );
       if (scopes.includes('payments')) {
         paymentScopeAuthorized = true;
@@ -583,69 +587,129 @@ export interface ExecutePiPaymentOptions {
   referenceId?: number;
   quantity?: number;
   planSlug?: string;
+  itemTitle?: string;
+  orderId?: string;
   amount: number;
   memo: string;
   metadata?: Record<string, unknown>;
+  signal?: AbortSignal;
   onStatusUpdate?: (msg: string) => void;
 }
 
 /**
  * Unified IFIOK-EN Pi Testnet Payment Engine:
- * 1. Clear old paymentId first (fresh paymentId every tap)
- * 2. Check window.Pi + Pi.init({ version: '2.0' }) once
- * 3. Pi.authenticate(['username', 'payments']) with 60s timeout
- * 4. Pi.createPayment -> /api/pi/approve { paymentId } first await (<4.2s), deduplicated once per paymentId
- * 5. /api/pi/complete { paymentId, txid, ...catalogRef } checking (!res.ok || data.ok === false)
+ * Exact sequence (zero backend calls before Pi.createPayment):
+ * a) await Pi.init({ version: '2.0', sandbox: true })
+ * b) If not already signed in with payments scope: await Pi.authenticate(['username', 'payments'], onIncompletePaymentFound)
+ * c) await Pi.createPayment({ amount, memo, metadata }, { onReadyForServerApproval, onReadyForServerCompletion, onCancel, onError })
  */
 export async function executePiPayment(options: ExecutePiPaymentOptions): Promise<TestnetPaymentSuccess> {
+  if (options.signal?.aborted) {
+    throw new Error('Payment request timed out. Tap to try again.');
+  }
+
   clearOldPaymentState();
 
-  const sdkReady = await waitForPiSdk(5000);
+  const sdkReady = await waitForPiSdk(3500);
   if (!sdkReady || !window.Pi) {
     throw new Error(
       'Pi SDK requires Pi Browser. Open https://ifiok-en.vercel.app inside Pi Browser to complete Pi Testnet payment.'
     );
   }
 
+  // a) Initialize Pi SDK in Testnet / Sandbox mode
   await initPiTestnet();
 
+  if (options.signal?.aborted) {
+    throw new Error('Payment request timed out. Tap to try again.');
+  }
+
+  // b) Authenticate ONLY if not already signed in with payments scope — NO backend call before createPayment
   let session = runtimePiAuth;
   if (!session || !paymentScopeAuthorized) {
     options.onStatusUpdate?.('Authenticating with Pi...');
-    session = await connectWithPi(['username', 'payments']);
+    const auth = await withTimeout(
+      window.Pi.authenticate(['username', 'payments'], handleIncompletePaymentFound),
+      15000,
+      'Pi authentication timed out or was cancelled'
+    );
+    const accessToken = auth?.accessToken || '';
+    if (!accessToken) {
+      throw new Error('Pi Network authentication was cancelled or returned no accessToken.');
+    }
+    paymentScopeAuthorized = true;
+    session = {
+      username: (auth.user?.username || runtimePiAuth?.username || 'pioneer').trim(),
+      uid: (auth.user?.uid || runtimePiAuth?.uid || 'pi-pioneer').trim(),
+      accessToken,
+      connectedAt: new Date().toISOString(),
+    };
+    saveStoredPiAuth(session);
+  }
+
+  if (options.signal?.aborted) {
+    throw new Error('Payment request timed out. Tap to try again.');
   }
 
   const verifiedUsername = session.username;
-  options.onStatusUpdate?.('Processing Testnet Payment...');
+  options.onStatusUpdate?.('Processing Pi Payment...');
 
   const paymentMetadata: Record<string, unknown> = {
     app: 'ifiok-en',
     direction: 'user_to_app',
     environment: 'testnet',
+    ...(options.itemTitle ? { product: options.itemTitle } : {}),
+    ...(options.orderType ? { type: options.orderType, orderType: options.orderType } : {}),
+    orderId: options.orderId || `ifiok-${Date.now()}`,
     ...(options.productKey ? { productKey: options.productKey } : {}),
-    ...(options.orderType ? { orderType: options.orderType } : {}),
     ...(options.referenceId !== undefined ? { referenceId: options.referenceId } : {}),
     ...(options.quantity ? { quantity: options.quantity } : {}),
     ...(options.planSlug ? { planSlug: options.planSlug } : {}),
     ...(options.metadata ?? {}),
   };
 
+  // c) Open Pi Payment popup directly
   return new Promise<TestnetPaymentSuccess>((resolve, reject) => {
     let settled = false;
+    let completionStarted = false;
+
+    const cleanupSignal = () => {
+      if (options.signal) {
+        options.signal.removeEventListener('abort', handleAbort);
+      }
+    };
+
     const safeReject = (err: Error) => {
       if (!settled) {
         settled = true;
         activePaymentId = null;
+        cleanupSignal();
         reject(err);
       }
     };
+
     const safeResolve = (result: TestnetPaymentSuccess) => {
       if (!settled) {
         settled = true;
         activePaymentId = null;
+        cleanupSignal();
         resolve(result);
       }
     };
+
+    const handleAbort = () => {
+      if (!completionStarted) {
+        safeReject(new Error('Pi payment popup timed out after 15 seconds'));
+      }
+    };
+
+    if (options.signal) {
+      if (options.signal.aborted) {
+        handleAbort();
+        return;
+      }
+      options.signal.addEventListener('abort', handleAbort, { once: true });
+    }
 
     const approveOnce = async (paymentId: string): Promise<void> => {
       if (approvedPaymentIds.has(paymentId)) {
@@ -658,9 +722,9 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
 
       const promise = (async () => {
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 4100);
+        const timer = window.setTimeout(() => controller.abort(), 4500);
         try {
-          const res = await fetch('/api/pi/approve', {
+          const res = await fetch(getPiApiUrl('approve'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: controller.signal,
@@ -710,6 +774,7 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
             }
           },
           onReadyForServerCompletion: async (paymentId: string, txid: string) => {
+            completionStarted = true;
             if (!txid) {
               safeReject(new Error('Missing blockchain transaction ID (txid) from Pi Wallet.'));
               return;
@@ -718,7 +783,7 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
             const controller = new AbortController();
             const timer = window.setTimeout(() => controller.abort(), 12000);
             try {
-              const res = await fetch('/api/pi/complete', {
+              const res = await fetch(getPiApiUrl('complete'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 signal: controller.signal,
@@ -783,7 +848,7 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
             if (targetId) {
               const controller = new AbortController();
               const timer = window.setTimeout(() => controller.abort(), 5000);
-              fetch('/api/pi/cancel', {
+              fetch(getPiApiUrl('cancel'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 signal: controller.signal,
@@ -792,7 +857,7 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
                 .catch(() => undefined)
                 .finally(() => window.clearTimeout(timer));
             }
-            safeReject(new PiPaymentCancelledError(targetId, 'Cancelled'));
+            safeReject(new PiPaymentCancelledError(targetId, 'Cancelled by user'));
           },
           onError: (error: Error, payment?: unknown) => {
             console.error('[PI PAYMENT ERROR]', error, payment);
@@ -827,6 +892,7 @@ export interface PaymentIntentPayload {
   expectedFree?: boolean;
   itemTitle?: string;
   unitPricePi?: number;
+  signal?: AbortSignal;
 }
 
 export interface PaymentFlowResult {
@@ -875,6 +941,7 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
 
   let amount = 0;
   let memo = payload.itemTitle || 'IFIOK-EN Payment';
+  let resolvedItemTitle = payload.itemTitle || '';
   const qty = Math.max(1, Math.min(20, Math.floor(Number(payload.quantity) || 1)));
 
   if (payload.orderType === 'course') {
@@ -884,7 +951,8 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
       throw new Error('Selected course price is unavailable for Pi checkout.');
     }
     amount = Number(price.toFixed(4));
-    memo = `Course Enrolment: ${course?.title || payload.itemTitle || `#${payload.referenceId}`}`;
+    resolvedItemTitle = course?.title || payload.itemTitle || `Course #${payload.referenceId}`;
+    memo = `Course Enrolment: ${resolvedItemTitle}`;
   } else if (payload.orderType === 'product') {
     const prod = SEED_MARKET_LISTINGS.find((p) => p.id === payload.referenceId);
     const unitPrice = prod ? Number(prod.price_pi) : Number(payload.unitPricePi || 0);
@@ -894,7 +962,8 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
     const subtotal = unitPrice * qty;
     const feePct = Number(DEFAULT_PLATFORM_SETTINGS.marketplaceCommissionPct || 5);
     amount = Number((subtotal + (subtotal * feePct) / 100).toFixed(4));
-    memo = `${prod?.title || payload.itemTitle || `Product #${payload.referenceId}`} (x${qty})`;
+    resolvedItemTitle = prod?.title || payload.itemTitle || `Product #${payload.referenceId}`;
+    memo = `${resolvedItemTitle} (x${qty})`;
   } else if (payload.orderType === 'service') {
     if (!payload.brief || payload.brief.trim().length < 5) {
       throw new Error('Please include a short project brief (at least 5 characters).');
@@ -906,7 +975,8 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
     }
     const escrowPct = Number(DEFAULT_PLATFORM_SETTINGS.freelanceCommissionPct || 8);
     amount = Number((basePrice + (basePrice * escrowPct) / 100).toFixed(4));
-    memo = `Freelance Service: ${svc?.title || payload.itemTitle || `#${payload.referenceId}`}`;
+    resolvedItemTitle = svc?.title || payload.itemTitle || `Service #${payload.referenceId}`;
+    memo = `Freelance Service: ${resolvedItemTitle}`;
   } else if (payload.orderType === 'subscription') {
     const prices: Record<string, number> = {
       pro_creator: Number(DEFAULT_PLATFORM_SETTINGS.subscriptionProPi || 12),
@@ -918,7 +988,8 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
       throw new Error('Invalid subscription plan selected.');
     }
     amount = Number(subPrice.toFixed(4));
-    memo = `IFIOK-EN Subscription (${(payload.planSlug || '').replace('_', ' ')})`;
+    resolvedItemTitle = `IFIOK-EN Subscription (${(payload.planSlug || '').replace('_', ' ')})`;
+    memo = resolvedItemTitle;
   }
 
   const receipt = await executePiPayment({
@@ -927,8 +998,11 @@ export async function startPiPaymentFlow(payload: PaymentIntentPayload): Promise
     referenceId: payload.referenceId,
     quantity: qty,
     planSlug: payload.planSlug,
+    itemTitle: resolvedItemTitle,
+    orderId: `ifiok-${payload.orderType}-${payload.referenceId}-${Date.now()}`,
     amount,
     memo,
+    signal: payload.signal,
   });
 
   return {

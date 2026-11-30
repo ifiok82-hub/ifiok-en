@@ -22,7 +22,7 @@ export function AuthModal({ isOpen, onClose, onAuthenticated }: AuthModalProps) 
     setError('');
     setLoading(true);
     try {
-      const session = await connectWithPi(['username']);
+      const session = await connectWithPi(['username', 'payments']);
       const meController = new AbortController();
       const meTimer = window.setTimeout(() => meController.abort(), 3000);
       try {

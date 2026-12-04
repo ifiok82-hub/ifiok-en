@@ -214,8 +214,17 @@ export function csrfOriginGuard(req: Request, res: Response, next: NextFunction)
   const forwardedHost = typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'].split(',')[0].trim() : '';
   if (origin && (host || forwardedHost)) {
     try {
-      const originHost = new URL(origin).host;
-      if (originHost !== host && (!forwardedHost || originHost !== forwardedHost)) {
+      const originHost = new URL(origin).host.toLowerCase();
+      const isAllowedCrossOrigin =
+        originHost === 'ifiok-en.vercel.app' ||
+        originHost.endsWith('.vercel.app') ||
+        originHost === 'ifiokenu4714.pinet.com' ||
+        originHost.endsWith('.pinet.com');
+      if (
+        !isAllowedCrossOrigin &&
+        originHost !== host &&
+        (!forwardedHost || originHost !== forwardedHost)
+      ) {
         recordSecurityEvent('csrf_origin_mismatch', 'warning', null, req.ip || '', `Origin ${originHost} != Host ${host}`);
         return res.status(403).json({ error: 'Cross-origin state mutation blocked by CSRF policy.' });
       }

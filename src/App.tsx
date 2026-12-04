@@ -126,7 +126,7 @@ function buildUserFromPiSession(session: PiAuthSession): UserProfile {
     email: null,
     pi_uid: session.uid,
     pi_username: session.username,
-    full_name: `@${session.username}`,
+    full_name: 'Pi Verified Testnet',
     country: 'Global',
     timezone: 'UTC',
     preferred_currency: 'PI',

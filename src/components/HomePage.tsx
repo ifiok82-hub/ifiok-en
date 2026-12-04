@@ -44,7 +44,6 @@ import type {
 } from '../types/platform.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 import type { PolicyKey } from './LegalModal.tsx';
-import { PiTestnetPaymentButton } from './PiTestnetPaymentButton.tsx';
 
 interface HomePageProps {
   summary: PublicSummary | null;
@@ -1042,9 +1041,28 @@ export function HomePage({
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-xs">
               Global Digital Empowerment Network uniting education, entrepreneurship, freelance collaboration, verified opportunities, and Pi-powered commerce.
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Support: {summary?.settings.supportEmail || 'ifiok82@gmail.com'}
-            </p>
+            <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+              <p>
+                Email:{' '}
+                <a
+                  href={`mailto:${summary?.settings.supportEmail || 'ifiok82@gmail.com'}`}
+                  className="underline hover:text-slate-900 dark:hover:text-white"
+                >
+                  {summary?.settings.supportEmail || 'ifiok82@gmail.com'}
+                </a>
+              </p>
+              <p>
+                WhatsApp:{' '}
+                <a
+                  href="https://wa.me/2348033584736"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline hover:text-slate-900 dark:hover:text-white"
+                >
+                  +2348033584736
+                </a>
+              </p>
+            </div>
           </div>
 
           <div className="md:col-span-3 space-y-2 text-xs">
@@ -1148,12 +1166,8 @@ export function HomePage({
           </div>
         </div>
 
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 mt-8">
-          <PiTestnetPaymentButton compact />
-        </div>
-
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6 mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <span>© {new Date().getFullYear()} IFIOK-EN Global Digital Empowerment Network.</span>
+          <span>© {new Date().getFullYear()} IFIOK-EN Global Digital Empowerment Network · Build IFIOK-EN-PINET-LINKED</span>
           <span>Pi Network is the exclusive platform payment method (Testnet Active). Reference rates are informational only.</span>
         </div>
       </footer>

@@ -1,5 +1,16 @@
 {
+  "redirects": [
+    {
+      "source": "/downloads/:path*",
+      "destination": "/api/app/downloads-locked",
+      "permanent": false
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/api/download",
+      "destination": "/api/app/download"
+    },
     {
       "source": "/api/auth/:path*",
       "destination": "/api/app/auth/:path*"
@@ -53,7 +64,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://sdk.minepi.com https://*.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sdk.minepi.com https://api.testnet.minepi.com https://socialchain.app https://*.minepi.com https://*.piappengine.com https: wss:; frame-src 'self' https://sdk.minepi.com https://socialchain.app https://*.minepi.com https://*.pinet.com https://*.pi.app https://*.pi-browser.app https://*.piappengine.com; frame-ancestors 'self' https://socialchain.app https://*.minepi.com https://*.pinet.com https://*.pi.app https://*.pi-browser.app https://*.piappengine.com https://*.vercel.app"
+          "value": "default-src 'self'; script-src 'self' https://sdk.minepi.com https://*.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://ifiok-en.vercel.app https://ifiokenu4714.pinet.com https://*.pinet.com https://sdk.minepi.com https://api.testnet.minepi.com https://socialchain.app https://*.minepi.com https://*.piappengine.com https: wss:; frame-src 'self' https://sdk.minepi.com https://socialchain.app https://*.minepi.com https://*.pinet.com https://*.pi.app https://*.pi-browser.app https://*.piappengine.com; frame-ancestors 'self' https://ifiokenu4714.pinet.com https://*.pinet.com https://*.minepi.com https://*.pi.app https://*.pi-browser.app https://*.piappengine.com https://*.vercel.app https://socialchain.app"
         }
       ]
     }

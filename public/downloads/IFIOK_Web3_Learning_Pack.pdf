@@ -1,0 +1,150 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 4059 >>
+stream
+BT
+/F2 15 Tf 1 0 0 1 52 744 Tm (IFIOK Web3 Learning Pack   Cryptography, Wallets & Server Verification) Tj
+/F1 9 Tf 1 0 0 1 52 724 Tm (IFIOK DIGITAL Official Publishing   Technical & Builder Safety Edition) Tj
+/F1 9 Tf 1 0 0 1 52 711 Tm (Author / Publisher: IFIOK-EN Engineering Desk \(ifiok82@gmail.com\) | Version Date: 2026-11-18) Tj
+/F1 9 Tf 1 0 0 1 52 698 Tm (Rights & License: Original IFIOK-EN Digital Product License   Educational & Engineering Reference) Tj
+/F2 11 Tf 1 0 0 1 52 671 Tm (1. Cryptographic Hash Functions & Integrity Verification) Tj
+/F1 10 Tf 1 0 0 1 52 655 Tm (Cryptographic hashes create fixed-length fingerprints of arbitrary digital data) Tj
+/F1 10 Tf 1 0 0 1 52 641 Tm (without storing secrets.) Tj
+/F1 10 Tf 1 0 0 1 52 627 Tm (- Deterministic Output: Identical input bytes always produce the exact same SHA-256) Tj
+/F1 10 Tf 1 0 0 1 52 613 Tm (hex digest.) Tj
+/F1 10 Tf 1 0 0 1 52 599 Tm (- Avalanche Property: Changing a single bit in a document flips roughly half the bits) Tj
+/F1 10 Tf 1 0 0 1 52 585 Tm (in the output digest, exposing tampering immediately.) Tj
+/F1 10 Tf 1 0 0 1 52 571 Tm (- Pre-Image Resistance: Knowing a hash digest does not allow anyone to) Tj
+/F1 10 Tf 1 0 0 1 52 557 Tm (reverse-engineer the original file or passphrase.) Tj
+/F1 10 Tf 1 0 0 1 52 543 Tm (- Collision Resistance: Computationally infeasible for two distinct documents to share) Tj
+/F1 10 Tf 1 0 0 1 52 529 Tm (an identical 256-bit SHA-256 digest.) Tj
+/F1 10 Tf 1 0 0 1 52 515 Tm (- Practical Use in Commerce: Software archives and digital packs publish SHA-256) Tj
+/F1 10 Tf 1 0 0 1 52 501 Tm (checksums so buyers can verify downloaded files match publisher builds.) Tj
+/F2 11 Tf 1 0 0 1 52 473 Tm (2. Asymmetric Keys, Signatures & Non-Custodial Wallets) Tj
+/F1 10 Tf 1 0 0 1 52 457 Tm (Public-key cryptography separates shareable receiving addresses from private signing) Tj
+/F1 10 Tf 1 0 0 1 52 443 Tm (authority.) Tj
+/F1 10 Tf 1 0 0 1 52 429 Tm (- Private Key / Passphrase: Must remain strictly offline and never pasted into) Tj
+/F1 10 Tf 1 0 0 1 52 415 Tm (third-party websites, chat forms, or support tickets.) Tj
+/F1 10 Tf 1 0 0 1 52 401 Tm (- Public Wallet Address: Derived mathematically from the public key so payments and) Tj
+/F1 10 Tf 1 0 0 1 52 387 Tm (blockexplorer verification stay transparent.) Tj
+/F1 10 Tf 1 0 0 1 52 373 Tm (- Digital Signatures: Sign a transaction payload with a private key so any network) Tj
+/F1 10 Tf 1 0 0 1 52 359 Tm (validator can verify authenticity using only the public key.) Tj
+/F1 10 Tf 1 0 0 1 52 345 Tm (- Anti-Scam Rule: Legitimate applications never request your 24-word recovery) Tj
+/F1 10 Tf 1 0 0 1 52 331 Tm (passphrase inside an in-app form.) Tj
+/F1 10 Tf 1 0 0 1 52 317 Tm (- Operational Custody Separation: Keep testing/development wallets strictly isolated) Tj
+/F1 10 Tf 1 0 0 1 52 303 Tm (from long-term treasury accounts.) Tj
+/F2 11 Tf 1 0 0 1 52 275 Tm (3. Distributed Consensus & Stellar Consensus Protocol \(SCP\) Basics) Tj
+/F1 10 Tf 1 0 0 1 52 259 Tm (Different networks balance energy efficiency, finality speed, and validator trust) Tj
+/F1 10 Tf 1 0 0 1 52 245 Tm (differently.) Tj
+/F1 10 Tf 1 0 0 1 52 231 Tm (- Proof of Work \(PoW\): Miners compete via computational hashing; provides strong) Tj
+/F1 10 Tf 1 0 0 1 52 217 Tm (resistance to history rewrites at higher energy cost.) Tj
+/F1 10 Tf 1 0 0 1 52 203 Tm (- Proof of Stake \(PoS\): Validators bond capital stake as economic collateral against) Tj
+/F1 10 Tf 1 0 0 1 52 189 Tm (equivocation.) Tj
+/F1 10 Tf 1 0 0 1 52 175 Tm (- Federated Byzantine Agreement / SCP \(used in Stellar & Pi architectures\): Nodes) Tj
+/F1 10 Tf 1 0 0 1 52 161 Tm (choose trusted quorum slices that intersect globally, reaching fast deterministic) Tj
+/F1 10 Tf 1 0 0 1 52 147 Tm (finality without energy-intensive mining.) Tj
+/F1 10 Tf 1 0 0 1 52 133 Tm (- Deterministic Finality Advantage: Once SCP confirms a ledger block, merchants and) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 1 of 3) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 3830 >>
+stream
+BT
+/F1 10 Tf 1 0 0 1 52 744 Tm (educators avoid multi-confirmation reorganization uncertainty.) Tj
+/F2 11 Tf 1 0 0 1 52 716 Tm (4. Server-Verified Payment Lifecycle for Pi Builders) Tj
+/F1 10 Tf 1 0 0 1 52 700 Tm (Never unlock digital files or credit balances solely from client-side JavaScript) Tj
+/F1 10 Tf 1 0 0 1 52 686 Tm (callbacks.) Tj
+/F1 10 Tf 1 0 0 1 52 672 Tm (- Step 1 \(SDK Init\): Call Pi.init\({ version: "2.0", sandbox: true }\) on Testnet inside) Tj
+/F1 10 Tf 1 0 0 1 52 658 Tm (Pi Browser or PiNet.) Tj
+/F1 10 Tf 1 0 0 1 52 644 Tm (- Step 2 \(Authenticate\): Request ["username", "payments"] scopes and handle incomplete) Tj
+/F1 10 Tf 1 0 0 1 52 630 Tm (payments cleanly.) Tj
+/F1 10 Tf 1 0 0 1 52 616 Tm (- Step 3 \(onReadyForServerApproval\): Immediately POST { paymentId } to backend, which) Tj
+/F1 10 Tf 1 0 0 1 52 602 Tm (calls Pi Platform API /approve using server secret Key within 5 seconds.) Tj
+/F1 10 Tf 1 0 0 1 52 588 Tm (- Step 4 \(onReadyForServerCompletion\): After Pioneer confirms in Pi Wallet, POST {) Tj
+/F1 10 Tf 1 0 0 1 52 574 Tm (paymentId, txid } to backend /complete, verify developer_completed and) Tj
+/F1 10 Tf 1 0 0 1 52 560 Tm (transaction_verified on server.) Tj
+/F1 10 Tf 1 0 0 1 52 546 Tm (- Step 5 \(Download Unlock\): Require backend verification against GET) Tj
+/F1 10 Tf 1 0 0 1 52 532 Tm (/v2/payments/{paymentId} before streaming protected assets.) Tj
+/F2 11 Tf 1 0 0 1 52 504 Tm (5. Security Audit Checklist for Web3 Commerce Apps) Tj
+/F1 10 Tf 1 0 0 1 52 488 Tm (- [ ] Keep PI_API_KEY strictly on server environment variables; never expose it in) Tj
+/F1 10 Tf 1 0 0 1 52 474 Tm (client bundles or logs.) Tj
+/F1 10 Tf 1 0 0 1 52 460 Tm (- [ ] Enforce CORS rules explicitly and respond 200 OK to preflight OPTIONS requests) Tj
+/F1 10 Tf 1 0 0 1 52 446 Tm (when supporting PiNet cross-origin frontends.) Tj
+/F1 10 Tf 1 0 0 1 52 432 Tm (- [ ] Validate payment direction \("user_to_app"\), network \("Pi Testnet"\), amount) Tj
+/F1 10 Tf 1 0 0 1 52 418 Tm (match, and matching product metadata server-side.) Tj
+/F1 10 Tf 1 0 0 1 52 404 Tm (- [ ] Block txid replay attacks and prevent direct unauthenticated HTTP access to) Tj
+/F1 10 Tf 1 0 0 1 52 390 Tm (/downloads/* static asset directories.) Tj
+/F1 10 Tf 1 0 0 1 52 376 Tm (- [ ] Test incomplete payment recovery on both Testnet sandbox and mobile Pi Browser) Tj
+/F1 10 Tf 1 0 0 1 52 362 Tm (before requesting production Mainnet review.) Tj
+/F1 10 Tf 1 0 0 1 52 348 Tm (- Engineering Contact: Email ifiok82@gmail.com | WhatsApp +2348033584736) Tj
+/F2 11 Tf 1 0 0 1 52 320 Tm (6. Cross-Origin PiNet & Vercel Integration Architecture) Tj
+/F1 10 Tf 1 0 0 1 52 304 Tm (Many decentralized web apps load inside PiNet frames while calling a unified Vercel) Tj
+/F1 10 Tf 1 0 0 1 52 290 Tm (API backend.) Tj
+/F1 10 Tf 1 0 0 1 52 276 Tm (- Configure absolute HTTPS API endpoints \(never broken relative /api paths across) Tj
+/F1 10 Tf 1 0 0 1 52 262 Tm (origins\).) Tj
+/F1 10 Tf 1 0 0 1 52 248 Tm (- Emit explicit Access-Control-Allow-Origin, Access-Control-Allow-Methods \(GET, POST,) Tj
+/F1 10 Tf 1 0 0 1 52 234 Tm (OPTIONS\), and Access-Control-Allow-Headers on every API response.) Tj
+/F1 10 Tf 1 0 0 1 52 220 Tm (- Handle browser preflight OPTIONS immediately with HTTP 200 before invoking upstream) Tj
+/F1 10 Tf 1 0 0 1 52 206 Tm (Pi Platform API routes.) Tj
+/F1 10 Tf 1 0 0 1 52 192 Tm (- Configure Content-Security-Policy frame-ancestors to permit *.pinet.com,) Tj
+/F1 10 Tf 1 0 0 1 52 178 Tm (*.minepi.com, *.pi.app, and *.vercel.app cleanly.) Tj
+/F2 11 Tf 1 0 0 1 52 150 Tm (7. Testnet-to-Mainnet Readiness Checklist) Tj
+/F1 10 Tf 1 0 0 1 52 134 Tm (- Never hardcode Mainnet endpoints before Pi Core formally grants Mainnet review) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 2 of 3) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 537 >>
+stream
+BT
+/F1 10 Tf 1 0 0 1 52 744 Tm (approval.) Tj
+/F1 10 Tf 1 0 0 1 52 730 Tm (- Confirm zero browser console hangs: guard every authenticate and approve call with) Tj
+/F1 10 Tf 1 0 0 1 52 716 Tm (AbortController timeouts and button state resets.) Tj
+/F1 10 Tf 1 0 0 1 52 702 Tm (- Store verified transaction receipts \(paymentId + txid\) safely so buyers can) Tj
+/F1 10 Tf 1 0 0 1 52 688 Tm (re-verify and download paid digital files anytime.) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 3 of 3) Tj
+ET
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000000408 00000 n 
+0000004519 00000 n 
+0000004655 00000 n 
+0000008537 00000 n 
+0000008674 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+9263
+%%EOF

@@ -1850,7 +1850,7 @@ export function AdminDashboard({ user, onNavigateView, onRefreshSummary }: Admin
                         type="url"
                         value={supFeedUrl}
                         onChange={(e) => setSupFeedUrl(e.target.value)}
-                        placeholder="https://partner.example.com/catalog.json"
+                        placeholder="https://ifiok-en.vercel.app/catalog.json"
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#081024] px-3 py-2 text-xs"
                       />
                     </div>

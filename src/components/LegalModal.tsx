@@ -48,7 +48,7 @@ export const POLICIES: Record<
       },
       {
         heading: '4. Security Controls & Data Deletion Contact',
-        body: 'API endpoints are rate-limited, role permissions are enforced server-side, minor learners under 13 require verified guardian consent, and administrative actions are logged in audit trails. To request access, correction, or deletion of your personal data, contact the IFIOK-EN privacy team directly at ifiok82@gmail.com or support@ifiok-en.org.',
+        body: 'API endpoints are rate-limited, role permissions are enforced server-side, minor learners under 13 require verified guardian consent, and administrative actions are logged in audit trails. To request access, correction, or deletion of your personal data, contact the IFIOK-EN team at ifiok82@gmail.com or WhatsApp +2348033584736.',
       },
     ],
   },
@@ -276,7 +276,21 @@ export function LegalPage({ policy, onBackHome, onSwitchPolicy }: LegalPageProps
       </article>
 
       <footer className="border-t border-slate-200 dark:border-slate-800 pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-        <span>© {new Date().getFullYear()} IFIOK-EN · Contact: ifiok82@gmail.com</span>
+        <span>
+          © {new Date().getFullYear()} IFIOK-EN ·{' '}
+          <a href="mailto:ifiok82@gmail.com" className="underline hover:text-slate-900 dark:hover:text-white">
+            ifiok82@gmail.com
+          </a>{' '}
+          ·{' '}
+          <a
+            href="https://wa.me/2348033584736"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-slate-900 dark:hover:text-white"
+          >
+            WhatsApp +2348033584736
+          </a>
+        </span>
         <div className="flex items-center gap-4">
           <a
             href="/privacy"

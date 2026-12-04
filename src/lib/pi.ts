@@ -1,4 +1,5 @@
-import { apiRequest } from './api.ts';
+import { API_BASE, apiRequest, resolveApiUrl } from './api.ts';
+export { API_BASE, resolveApiUrl };
 import {
   broadcastTokenToAppStudio,
   clearCachedPiStorage,
@@ -80,6 +81,7 @@ declare global {
 const PI_AUTH_STORAGE_KEY = 'pi_auth';
 const LEGACY_PI_AUTH_STORAGE_KEY = 'ifiok_pi_auth';
 const UNLOCK_TOKENS_STORAGE_KEY = 'ifiok_unlock_tokens';
+const PAYMENT_RECEIPTS_STORAGE_KEY = 'ifiok_pi_receipts';
 export const PI_AUTH_EVENT = 'ifiok-pi-auth-changed';
 
 let initialized = false;
@@ -194,19 +196,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string)
 }
 
 function getPiApiUrl(endpoint: 'auth' | 'approve' | 'complete' | 'cancel'): string {
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.endsWith('.run.app') ||
-      host.endsWith('.vercel.app') ||
-      host.endsWith('.pinet.com')
-    ) {
-      return `/api/pi/${endpoint}`;
-    }
-  }
-  return `https://ifiok-en.vercel.app/api/pi/${endpoint}`;
+  return `${API_BASE}/pi/${endpoint}`;
 }
 
 function getPiAuthEndpoint(): string {
@@ -217,13 +207,14 @@ export function isPiSdkAvailable(): boolean {
   return typeof window !== 'undefined' && Boolean(window.Pi);
 }
 
-// Call Pi.init({ version: '2.0', sandbox: true }) strictly once per runtime.
+// Call Pi.init({ version: '2.0', sandbox: true }) strictly once per runtime on BOTH Vercel and PiNet.
 export async function initPiTestnet(): Promise<boolean> {
   if (!isPiSdkAvailable()) return false;
   if (initialized) return true;
   if (!initPromise) {
     initPromise = (async () => {
       try {
+        console.log('PI INIT ON', typeof window !== 'undefined' ? window.location.hostname : 'ssr');
         await withTimeout(
           Promise.resolve(window.Pi!.init({ version: '2.0', sandbox: true })),
           5000,
@@ -297,6 +288,93 @@ export function getUnlockToken(
     return map[buildUnlockKey(itemType, itemId, planSlug)] || null;
   } catch {
     return null;
+  }
+}
+
+export interface PaymentReceiptRecord {
+  paymentId: string;
+  txid: string;
+  amount: number;
+  unlockToken?: string;
+  savedAt: string;
+}
+
+export function savePaymentReceipt(
+  itemType: 'course' | 'product' | 'service' | 'subscription',
+  itemId: number,
+  receipt: Omit<PaymentReceiptRecord, 'savedAt'>,
+  planSlug?: string
+) {
+  if (typeof window === 'undefined' || !receipt.paymentId || !receipt.txid) return;
+  try {
+    const raw = window.localStorage.getItem(PAYMENT_RECEIPTS_STORAGE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, PaymentReceiptRecord>) : {};
+    map[buildUnlockKey(itemType, itemId, planSlug)] = {
+      ...receipt,
+      savedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(PAYMENT_RECEIPTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function getPaymentReceipt(
+  itemType: 'course' | 'product' | 'service' | 'subscription',
+  itemId: number,
+  planSlug?: string
+): PaymentReceiptRecord | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PAYMENT_RECEIPTS_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, PaymentReceiptRecord>;
+    return map[buildUnlockKey(itemType, itemId, planSlug)] || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadVerifiedFile(params: {
+  paymentId: string;
+  txid: string;
+  productId: number;
+  itemType?: 'product' | 'course';
+  fallbackFileName?: string;
+}): Promise<string> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`${API_BASE}/download`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        paymentId: params.paymentId,
+        txid: params.txid,
+        productId: params.productId,
+        itemType: params.itemType === 'course' ? 'course' : 'product',
+      }),
+    });
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errJson.error || `Download verification failed (${res.status}).`);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const fileName = match?.[1] || params.fallbackFileName || `IFIOK_Download_${params.productId}.pdf`;
+    const objectUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 15000);
+    return fileName;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -543,7 +621,7 @@ export async function logoutPi(): Promise<void> {
   } catch {
     // Ignore if Pi SDK does not expose logout in current WebView
   }
-  await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+  await fetch(`${API_BASE}/auth/logout`, { method: 'POST' }).catch(() => undefined);
 }
 
 export async function revalidateStoredPiAuth(): Promise<PiAuthSession | null> {
@@ -582,8 +660,8 @@ export class PiPaymentCancelledError extends Error {
 }
 
 export interface ExecutePiPaymentOptions {
-  productKey?: 'test' | 'certificate' | 'boost' | 'circle' | 'care' | 'card' | 'course' | 'product' | 'service' | 'subscription';
-  orderType?: 'product' | 'course' | 'service' | 'subscription' | 'test';
+  productKey?: 'test' | 'certificate' | 'boost' | 'circle' | 'care' | 'card' | 'course' | 'product' | 'service' | 'subscription' | 'cart';
+  orderType?: 'product' | 'course' | 'service' | 'subscription' | 'test' | 'cart';
   referenceId?: number;
   quantity?: number;
   planSlug?: string;
@@ -795,6 +873,7 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
                   ...(options.referenceId !== undefined ? { referenceId: options.referenceId } : {}),
                   ...(options.quantity ? { quantity: options.quantity } : {}),
                   ...(options.planSlug ? { planSlug: options.planSlug } : {}),
+                  ...(Array.isArray(options.metadata?.items) ? { items: options.metadata.items } : {}),
                 }),
               });
               const data = (await res.json().catch(() => ({}))) as {
@@ -810,6 +889,10 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
                 throw new Error(data.error || `Server completion failed (${res.status}).`);
               }
 
+              const verifiedPaymentId = data.paymentId || paymentId;
+              const verifiedTxid = data.txid || txid;
+              const verifiedAmount = data.amount ?? options.amount;
+
               if (
                 data.unlockToken &&
                 options.orderType &&
@@ -823,11 +906,42 @@ export async function executePiPayment(options: ExecutePiPaymentOptions): Promis
                 );
               }
 
+              if (
+                options.orderType &&
+                ['course', 'product', 'service', 'subscription'].includes(options.orderType) &&
+                options.referenceId !== undefined
+              ) {
+                savePaymentReceipt(
+                  options.orderType as 'course' | 'product' | 'service' | 'subscription',
+                  options.referenceId,
+                  {
+                    paymentId: verifiedPaymentId,
+                    txid: verifiedTxid,
+                    amount: verifiedAmount,
+                    unlockToken: data.unlockToken ?? undefined,
+                  },
+                  options.planSlug
+                );
+              }
+
+              if (options.orderType === 'cart' && Array.isArray(options.metadata?.items)) {
+                for (const entry of options.metadata.items) {
+                  const idNum = Number((entry as { id?: unknown }).id || 0);
+                  if (idNum > 0) {
+                    savePaymentReceipt('product', idNum, {
+                      paymentId: verifiedPaymentId,
+                      txid: verifiedTxid,
+                      amount: verifiedAmount,
+                    });
+                  }
+                }
+              }
+
               safeResolve({
-                paymentId: data.paymentId || paymentId,
-                txid: data.txid || txid,
+                paymentId: verifiedPaymentId,
+                txid: verifiedTxid,
                 username: data.username || verifiedUsername,
-                amount: data.amount ?? options.amount,
+                amount: verifiedAmount,
                 unlockToken: data.unlockToken ?? undefined,
               });
             } catch (err) {

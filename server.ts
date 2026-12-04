@@ -7,7 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { db, initDatabase } from './server/db.ts';
+import { readLockedProductDownload } from './server/lib/digitalDownloads.ts';
 import { seedOriginalCatalogIfNeeded } from './server/lib/seedOriginalCatalog.ts';
+import {
+  applyPiCors,
+  buildUnlockedCourseOrProductPdf,
+  verifyPiPaymentCompletedForDownload,
+} from './server/lib/vercelPayments.ts';
 import { csrfOriginGuard } from './server/middleware/auth.ts';
 import adminRoutes from './server/routes/admin.ts';
 import aiRoutes from './server/routes/ai.ts';
@@ -48,6 +54,9 @@ app.use(
             imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
             connectSrc: [
               "'self'",
+              'https://ifiok-en.vercel.app',
+              'https://ifiokenu4714.pinet.com',
+              'https://*.pinet.com',
               'https://sdk.minepi.com',
               'https://api.testnet.minepi.com',
               'https://socialchain.app',
@@ -102,6 +111,24 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+app.use('/downloads', (_req, res) => {
+  res.status(403).json({
+    ok: false,
+    error: 'Download locked until Pi Testnet payment is verified.',
+  });
+});
+
+app.use('/api', (req, res, next) => {
+  applyPiCors(
+    req as unknown as Parameters<typeof applyPiCors>[0],
+    res as unknown as Parameters<typeof applyPiCors>[1]
+  );
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+  return next();
+});
+
 app.use('/api', csrfOriginGuard);
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/divisions', apiLimiter, divisionRoutes);
@@ -113,6 +140,42 @@ app.use('/api/uploads', apiLimiter, uploadRoutes);
 app.use('/api/academy/ai', apiLimiter, aiRoutes);
 app.use('/api/academy/schools', apiLimiter, schoolRoutes);
 app.use('/api/academy/teacher-submissions', apiLimiter, teacherSubmissionsRoutes);
+
+app.post('/api/download', apiLimiter, async (req, res) => {
+  const paymentId = typeof req.body?.paymentId === 'string' ? req.body.paymentId.trim() : '';
+  const txid = typeof req.body?.txid === 'string' ? req.body.txid.trim() : '';
+  const productId = Number(req.body?.productId || 0);
+  const itemType = req.body?.itemType === 'course' ? 'course' : 'product';
+
+  const verification = await verifyPiPaymentCompletedForDownload({
+    paymentId,
+    txid,
+    productId,
+    itemType,
+  });
+  if (verification.ok === false) {
+    return res.status(verification.statusCode).json({ ok: false, error: verification.error });
+  }
+
+  const asset =
+    itemType === 'course'
+      ? buildUnlockedCourseOrProductPdf('course', productId)
+      : readLockedProductDownload(productId);
+  if (!asset) {
+    return res.status(404).json({ ok: false, error: 'Verified digital file not found.' });
+  }
+
+  const cleanFileName = asset.fileName.replace(/["\r\n]/g, '_');
+  const contentType =
+    'contentType' in asset && typeof asset.contentType === 'string'
+      ? asset.contentType
+      : 'application/pdf';
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Content-Disposition', `attachment; filename="${cleanFileName}"`);
+  return res.status(200).send(asset.buffer);
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', platform: 'IFIOK-EN', environment: 'testnet' });

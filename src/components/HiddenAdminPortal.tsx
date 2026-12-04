@@ -1,9 +1,11 @@
 import { ArrowLeft, Lock, LogIn, LogOut, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { API_BASE } from '../lib/api.ts';
 import type { PiAuthSession } from '../lib/pi.ts';
 import type { AppView, UserProfile } from '../types/platform.ts';
 import { AdminDashboard } from './AdminDashboard.tsx';
 import { BrandLogo } from './BrandLogo.tsx';
+import { PiTestnetPaymentButton } from './PiTestnetPaymentButton.tsx';
 
 interface PiTestnetPaymentRow {
   id: number | string;
@@ -61,8 +63,7 @@ export function HiddenAdminPortal({
       if (piAuth.sessionToken) {
         headers.Authorization = `Bearer ${piAuth.sessionToken}`;
       }
-      const res = await fetch('/api/pi/payments', {
-        credentials: 'include',
+      const res = await fetch(`${API_BASE}/pi/payments`, {
         headers,
       });
       if (res.ok) {
@@ -201,7 +202,7 @@ export function HiddenAdminPortal({
               Access Denied - Admin Only
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Signed in as <span className="font-mono font-semibold">@{piAuth.username}</span>. Only the authorized administrator account may open this dashboard.
+              Only the authorized administrator Pi account may open this dashboard.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3">
@@ -276,6 +277,8 @@ export function HiddenAdminPortal({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-8">
+        <PiTestnetPaymentButton onPaymentSuccess={() => void loadPayments()} />
+
         {/* Last Testnet Payments from pi_testnet_payments */}
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D152B] overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
@@ -302,7 +305,7 @@ export function HiddenAdminPortal({
             <div className="p-6 text-sm text-slate-500 dark:text-slate-400">
               {loadingPayments
                 ? 'Loading Testnet payment history...'
-                : 'No Testnet payments recorded yet. Use the Pay 0.01 Pi - Testnet Test button in the footer to run a live verification.'}
+                : 'No Testnet payments recorded yet. Use the Testnet verification button above to run a live check.'}
             </div>
           ) : (
             <div className="overflow-x-auto">

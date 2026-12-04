@@ -1,3 +1,4 @@
+import { readLockedProductDownload } from '../../server/lib/digitalDownloads.ts';
 import {
   applyPiCors,
   buildUnlockedCourseOrProductPdf,
@@ -5,6 +6,7 @@ import {
   resolveCatalogIntent,
   sendJson,
   signUnlockToken,
+  verifyPiPaymentCompletedForDownload,
   verifyUnlockToken,
   type VercelReq,
   type VercelRes,
@@ -161,13 +163,20 @@ async function handlePayments(req: VercelReq, res: VercelRes, rest: string[]) {
     if (!verified || (verified.itemType !== 'course' && verified.itemType !== 'product')) {
       return sendJson(res, 403, { error: 'Invalid or expired download token.' });
     }
-    const asset = buildUnlockedCourseOrProductPdf(verified.itemType, verified.itemId);
+    const asset =
+      verified.itemType === 'product'
+        ? readLockedProductDownload(verified.itemId)
+        : buildUnlockedCourseOrProductPdf('course', verified.itemId);
     if (!asset) {
       return sendJson(res, 404, { error: 'Digital asset not found.' });
     }
     const cleanFileName = asset.fileName.replace(/["\r\n]/g, '_');
+    const contentType =
+      'contentType' in asset && typeof asset.contentType === 'string'
+        ? asset.contentType
+        : 'application/pdf';
     res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Type', contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Content-Disposition', `attachment; filename="${cleanFileName}"`);
@@ -227,10 +236,10 @@ async function handlePayments(req: VercelReq, res: VercelRes, rest: string[]) {
       }
       return sendJson(res, 200, {
         token: dlToken,
-        downloadUrl: `/api/payments/download/${encodeURIComponent(dlToken)}`,
+        downloadUrl: `https://ifiok-en.vercel.app/api/payments/download/${encodeURIComponent(dlToken)}`,
         expiresInSeconds: 300,
         fileName,
-        fileFormat: 'PDF',
+        fileFormat: itemType === 'product' ? SEED_MARKET_LISTINGS.find((p) => p.id === itemId)?.file_format || 'PDF' : 'PDF',
       });
     }
 
@@ -301,13 +310,63 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   applyPiCors(req, res);
 
   if (req.method === 'OPTIONS') {
-    res.statusCode = 204;
+    res.statusCode = 200;
     res.end();
     return;
   }
 
   const { segments, searchParams } = resolveRouteSegments(req);
   const scope = (segments[0] || '').toLowerCase();
+
+  if (scope === 'downloads-locked') {
+    return sendJson(res, 403, {
+      ok: false,
+      error: 'Download locked until Pi Testnet payment is verified.',
+    });
+  }
+
+  if (scope === 'download') {
+    if (req.method !== 'POST') {
+      return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+    }
+    const body = await readJsonBody(req);
+    const paymentId = typeof body.paymentId === 'string' ? body.paymentId.trim() : '';
+    const txid = typeof body.txid === 'string' ? body.txid.trim() : '';
+    const productId = Number(body.productId || 0);
+    const itemType = body.itemType === 'course' ? 'course' : 'product';
+
+    const verification = await verifyPiPaymentCompletedForDownload({
+      paymentId,
+      txid,
+      productId,
+      itemType,
+    });
+    if (verification.ok === false) {
+      return sendJson(res, verification.statusCode, { ok: false, error: verification.error });
+    }
+
+    const asset =
+      itemType === 'course'
+        ? buildUnlockedCourseOrProductPdf('course', productId)
+        : readLockedProductDownload(productId);
+
+    if (!asset) {
+      return sendJson(res, 404, { ok: false, error: 'Verified digital file not found.' });
+    }
+
+    const cleanFileName = asset.fileName.replace(/["\r\n]/g, '_');
+    const contentType =
+      'contentType' in asset && typeof asset.contentType === 'string'
+        ? asset.contentType
+        : 'application/pdf';
+    res.statusCode = 200;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Content-Disposition', `attachment; filename="${cleanFileName}"`);
+    res.end(asset.buffer);
+    return;
+  }
 
   if (scope === 'auth') {
     const sub = (segments[1] || '').toLowerCase();

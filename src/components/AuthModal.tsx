@@ -1,5 +1,6 @@
 import { LogIn, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
+import { API_BASE } from '../lib/api.ts';
 import { connectWithPi } from '../lib/pi.ts';
 import type { UserProfile } from '../types/platform.ts';
 import { BrandLogo } from './BrandLogo.tsx';
@@ -26,8 +27,7 @@ export function AuthModal({ isOpen, onClose, onAuthenticated }: AuthModalProps) 
       const meController = new AbortController();
       const meTimer = window.setTimeout(() => meController.abort(), 3000);
       try {
-        const meRes = await fetch('/api/auth/me', {
-          credentials: 'include',
+        const meRes = await fetch(`${API_BASE}/auth/me`, {
           signal: meController.signal,
         }).catch(() => null);
         if (meRes && meRes.ok) {

@@ -22,7 +22,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api.ts';
 import { COUNTRIES, EDUCATION_LEVELS, LANGUAGE_OPTIONS, PHONE_CODES, TIMEZONES } from '../lib/i18n.ts';
-import { getUnlockToken, startPiPaymentFlow } from '../lib/pi.ts';
+import { downloadVerifiedFile, getPaymentReceipt, getUnlockToken, resolveApiUrl, startPiPaymentFlow } from '../lib/pi.ts';
 import type { AcademySubView, AppView, DivisionTab, LanguageCode, PlatformSettingsPublic, UserProfile } from '../types/platform.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 import { SchoolManagementPortal } from './SchoolManagementPortal.tsx';
@@ -482,6 +482,18 @@ export function MemberDashboard({
   ) => {
     setDownloadingFile(true);
     try {
+      const receipt = getPaymentReceipt(itemType, itemId);
+      if (receipt) {
+        const downloadedName = await downloadVerifiedFile({
+          paymentId: receipt.paymentId,
+          txid: receipt.txid,
+          productId: itemId,
+          itemType,
+        });
+        setNotice({ type: 'ok', text: `Verified download started: ${downloadedName}.` });
+        return;
+      }
+
       const unlockToken = getUnlockToken(itemType, itemId);
       const headers: Record<string, string> = {};
       if (unlockToken) {
@@ -496,7 +508,7 @@ export function MemberDashboard({
         }
       );
       const link = document.createElement('a');
-      link.href = res.downloadUrl;
+      link.href = resolveApiUrl(res.downloadUrl);
       link.download = res.fileName || 'ifiok-digital-asset';
       document.body.appendChild(link);
       link.click();
@@ -719,11 +731,11 @@ export function MemberDashboard({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium mb-1">Email / Pi Handle</label>
+                      <label className="block text-xs font-medium mb-1">Email / Pi Verification</label>
                       <input
                         type="text"
                         disabled
-                        value={user.email || (user.pi_username ? `@${user.pi_username}` : '')}
+                        value={user.email || (user.pi_username ? 'Pi Verified Testnet' : '')}
                         className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 px-3 py-2 text-sm text-slate-500"
                       />
                     </div>

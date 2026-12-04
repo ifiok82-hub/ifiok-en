@@ -1,0 +1,153 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 3994 >>
+stream
+BT
+/F2 15 Tf 1 0 0 1 52 744 Tm (IFIOK Entrepreneurship Guide   Founder Validation & Operations Manual) Tj
+/F1 9 Tf 1 0 0 1 52 724 Tm (IFIOK DIGITAL Official Publishing   Discovery, Economics & Governance) Tj
+/F1 9 Tf 1 0 0 1 52 711 Tm (Author / Publisher: IFIOK DIGITAL Business Advisory \(ifiok82@gmail.com\) | Version Date: 2026-11-18) Tj
+/F1 9 Tf 1 0 0 1 52 698 Tm (Rights & License: Original IFIOK-EN Digital Product License   Single-Buyer Personal & Commercial Use) Tj
+/F2 11 Tf 1 0 0 1 52 671 Tm (1. Non-Leading Customer Discovery Interviews \(12 Core Questions\)) Tj
+/F1 10 Tf 1 0 0 1 52 655 Tm (Never ask customers "Would you buy this?"   people give polite yes answers that) Tj
+/F1 10 Tf 1 0 0 1 52 641 Tm (collapse at checkout. Ask about past behavior instead.) Tj
+/F1 10 Tf 1 0 0 1 52 627 Tm (1. Walk me through the last time you tried to solve [problem] from start to finish.) Tj
+/F1 10 Tf 1 0 0 1 52 613 Tm (2. What tool, spreadsheet, or service are you currently paying or using to handle it?) Tj
+/F1 10 Tf 1 0 0 1 52 599 Tm (3. Which step took the longest time or caused the biggest bottleneck?) Tj
+/F1 10 Tf 1 0 0 1 52 585 Tm (4. How much money or staff time does that bottleneck cost your team monthly?) Tj
+/F1 10 Tf 1 0 0 1 52 571 Tm (5. Have you searched for alternatives in the past 6 months? What disappointed you) Tj
+/F1 10 Tf 1 0 0 1 52 557 Tm (about them?) Tj
+/F1 10 Tf 1 0 0 1 52 543 Tm (6. Who else inside your organization must approve a new vendor or purchase?) Tj
+/F1 10 Tf 1 0 0 1 52 529 Tm (7. If a solution solved this reliably tomorrow, what measurable result would prove it) Tj
+/F1 10 Tf 1 0 0 1 52 515 Tm (worked after 30 days?) Tj
+/F1 10 Tf 1 0 0 1 52 501 Tm (8. What security, compliance, or refund guarantees do you require before buying) Tj
+/F1 10 Tf 1 0 0 1 52 487 Tm (digitally?) Tj
+/F1 10 Tf 1 0 0 1 52 473 Tm (9. Which deliverable format saves your team the most setup time: PDF guides,) Tj
+/F1 10 Tf 1 0 0 1 52 459 Tm (spreadsheets, or software templates?) Tj
+/F1 10 Tf 1 0 0 1 52 445 Tm (10. Have you experienced hidden fees or slow support with previous online vendors?) Tj
+/F1 10 Tf 1 0 0 1 52 431 Tm (11. How do you verify vendor legitimacy before initiating payment?) Tj
+/F1 10 Tf 1 0 0 1 52 417 Tm (12. Would you be open to testing an early pilot version and sharing blunt feedback in) Tj
+/F1 10 Tf 1 0 0 1 52 403 Tm (7 days?) Tj
+/F2 11 Tf 1 0 0 1 52 375 Tm (2. MVP Scope Discipline & Pilot Validation Rules) Tj
+/F1 10 Tf 1 0 0 1 52 359 Tm (Build the smallest credible solution that solves the painful core step without months) Tj
+/F1 10 Tf 1 0 0 1 52 345 Tm (of unvalidated engineering.) Tj
+/F1 10 Tf 1 0 0 1 52 331 Tm (- Define 1 primary user persona, 1 core problem statement, and 1 measurable delivery) Tj
+/F1 10 Tf 1 0 0 1 52 317 Tm (outcome.) Tj
+/F1 10 Tf 1 0 0 1 52 303 Tm (- Ship manual concierge or template prototypes before automating complex workflows.) Tj
+/F1 10 Tf 1 0 0 1 52 289 Tm (- Track real completion signals: repeat usage, unprompted referrals, and zero-refund) Tj
+/F1 10 Tf 1 0 0 1 52 275 Tm (fulfillment.) Tj
+/F1 10 Tf 1 0 0 1 52 261 Tm (- Cut secondary features that do not directly move buyer trust or delivery) Tj
+/F1 10 Tf 1 0 0 1 52 247 Tm (reliability.) Tj
+/F2 11 Tf 1 0 0 1 52 219 Tm (3. Unit Economics, Gross Margin & Break-Even Calculations) Tj
+/F1 10 Tf 1 0 0 1 52 203 Tm (Revenue without healthy gross margin creates cash stress as sales volume grows.) Tj
+/F1 10 Tf 1 0 0 1 52 189 Tm (- Gross Margin \(%\) = \(\(Revenue - Direct Cost of Goods Sold\) / Revenue\) x 100.) Tj
+/F1 10 Tf 1 0 0 1 52 175 Tm (- Contribution Margin per Unit = Unit Selling Price - Variable Costs \(fulfillment,) Tj
+/F1 10 Tf 1 0 0 1 52 161 Tm (platform commission, support time\).) Tj
+/F1 10 Tf 1 0 0 1 52 147 Tm (- Monthly Break-Even Units = Total Monthly Fixed Overhead / Contribution Margin per) Tj
+/F1 10 Tf 1 0 0 1 52 133 Tm (Unit.) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 1 of 3) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 3907 >>
+stream
+BT
+/F1 10 Tf 1 0 0 1 52 744 Tm (- Working Capital Buffer Rule: Maintain at least 90 days of fixed operating expenses) Tj
+/F1 10 Tf 1 0 0 1 52 730 Tm (in liquid reserve before expanding headcount.) Tj
+/F1 10 Tf 1 0 0 1 52 716 Tm (- Pricing Discipline: Avoid underpricing solely to win early buyers; instead add) Tj
+/F1 10 Tf 1 0 0 1 52 702 Tm (documented onboarding value, checklists, and clear support guarantees.) Tj
+/F1 10 Tf 1 0 0 1 52 688 Tm (- Worked Example: If Unit Price = 6 Pi, Variable Fee = 5% \(0.30 Pi\), Fixed Hosting =) Tj
+/F1 10 Tf 1 0 0 1 52 674 Tm (28.5 Pi/month => Break-Even = 28.5 / 5.7 = 5 sales/month.) Tj
+/F2 11 Tf 1 0 0 1 52 646 Tm (4. Vendor Agreements & Scope-of-Work Protections) Tj
+/F1 10 Tf 1 0 0 1 52 630 Tm (Clear written agreements protect both founders and independent contractors from scope) Tj
+/F1 10 Tf 1 0 0 1 52 616 Tm (creep.) Tj
+/F1 10 Tf 1 0 0 1 52 602 Tm (- Specify exact deliverables, file formats, revision limits \(e.g., max 2 structured) Tj
+/F1 10 Tf 1 0 0 1 52 588 Tm (revision rounds\), and acceptance criteria.) Tj
+/F1 10 Tf 1 0 0 1 52 574 Tm (- Divide multi-week projects into verifiable milestones: Discovery Specification,) Tj
+/F1 10 Tf 1 0 0 1 52 560 Tm (Prototype Review, Final Delivery.) Tj
+/F1 10 Tf 1 0 0 1 52 546 Tm (- Document intellectual property ownership clearly: confirm custom paid deliverables) Tj
+/F1 10 Tf 1 0 0 1 52 532 Tm (transfer cleanly once final settlement clears.) Tj
+/F1 10 Tf 1 0 0 1 52 518 Tm (- Store signed contracts, invoices, and delivery receipts in dated client folders for) Tj
+/F1 10 Tf 1 0 0 1 52 504 Tm (tax and dispute readiness.) Tj
+/F2 11 Tf 1 0 0 1 52 476 Tm (5. Early Hiring, Risk Management & Governance Checklist) Tj
+/F1 10 Tf 1 0 0 1 52 460 Tm (Hire slowly to solve proven recurring bottlenecks rather than speculative future) Tj
+/F1 10 Tf 1 0 0 1 52 446 Tm (workload.) Tj
+/F1 10 Tf 1 0 0 1 52 432 Tm (- Write a 1-page Role Scorecard defining 3 measurable 90-day outcomes before posting a) Tj
+/F1 10 Tf 1 0 0 1 52 418 Tm (role.) Tj
+/F1 10 Tf 1 0 0 1 52 404 Tm (- Conduct structured practical work samples matching real daily responsibilities.) Tj
+/F1 10 Tf 1 0 0 1 52 390 Tm (- Implement least-privilege access: give contractors only the specific repositories or) Tj
+/F1 10 Tf 1 0 0 1 52 376 Tm (folders required for their scope.) Tj
+/F1 10 Tf 1 0 0 1 52 362 Tm (- Document business continuity plans so domain renewals, backups, and support accounts) Tj
+/F1 10 Tf 1 0 0 1 52 348 Tm (never depend on a single lost phone.) Tj
+/F1 10 Tf 1 0 0 1 52 334 Tm (- Review key weekly metrics every Monday: Cash Balance, Verified Orders, Open Support) Tj
+/F1 10 Tf 1 0 0 1 52 320 Tm (Tickets, Delivery Turnaround Time.) Tj
+/F1 10 Tf 1 0 0 1 52 306 Tm (- Advisory Contact: Email ifiok82@gmail.com | WhatsApp +2348033584736.) Tj
+/F2 11 Tf 1 0 0 1 52 278 Tm (6. Customer Onboarding & First-Order Delight Workflow) Tj
+/F1 10 Tf 1 0 0 1 52 262 Tm (A clear onboarding experience slashes refund rates and increases organic referrals) Tj
+/F1 10 Tf 1 0 0 1 52 248 Tm (from satisfied buyers.) Tj
+/F1 10 Tf 1 0 0 1 52 234 Tm (- Step 1 \(Confirmation\): Immediately provide verified order status, exact file format) Tj
+/F1 10 Tf 1 0 0 1 52 220 Tm (summary, and backup support channels.) Tj
+/F1 10 Tf 1 0 0 1 52 206 Tm (- Step 2 \(Quick Start\): Include a 5-minute getting-started map on Page 1 so buyers) Tj
+/F1 10 Tf 1 0 0 1 52 192 Tm (experience value within minutes of unlocking.) Tj
+/F1 10 Tf 1 0 0 1 52 178 Tm (- Step 3 \(Follow-Up\): Check in 72 hours after delivery to verify compatibility across) Tj
+/F1 10 Tf 1 0 0 1 52 164 Tm (their office suite or device.) Tj
+/F1 10 Tf 1 0 0 1 52 150 Tm (- Step 4 \(Testimonials\): Invite honest review feedback only after the customer) Tj
+/F1 10 Tf 1 0 0 1 52 136 Tm (confirms smooth usage.) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 2 of 3) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 758 >>
+stream
+BT
+/F2 11 Tf 1 0 0 1 52 730 Tm (7. 90-Day Resilient Venture Operating Calendar) Tj
+/F1 10 Tf 1 0 0 1 52 714 Tm (Days 1 30: Validate 5+ buyer interviews, package Minimum Viable Deliverable, confirm) Tj
+/F1 10 Tf 1 0 0 1 52 700 Tm (server-verified checkout reliability.) Tj
+/F1 10 Tf 1 0 0 1 52 686 Tm (Days 31 60: Publish documented FAQ library, standardize accounting workbook entries) Tj
+/F1 10 Tf 1 0 0 1 52 672 Tm (weekly, refine packaging from customer notes.) Tj
+/F1 10 Tf 1 0 0 1 52 658 Tm (Days 61 90: Expand into complementary templates or advisory retainers while protecting) Tj
+/F1 10 Tf 1 0 0 1 52 644 Tm (>= 70% gross margin and 90-day cash buffer.) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 3 of 3) Tj
+ET
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000000408 00000 n 
+0000004454 00000 n 
+0000004590 00000 n 
+0000008549 00000 n 
+0000008686 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+9496
+%%EOF

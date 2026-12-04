@@ -69,7 +69,7 @@ export function PiTestnetPaymentButton({ compact = false, onPaymentSuccess }: Pi
           <span>Pi Developer Portal - Sandbox Testnet Verification</span>
         </span>
         <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
-          {piAuth ? `Connected: @${piAuth.username}` : 'Pi Testnet Ready'}
+          {piAuth ? 'Pi Verified Testnet' : 'Pi Testnet Ready'}
         </span>
       </div>
 
@@ -115,8 +115,8 @@ export function PiTestnetPaymentButton({ compact = false, onPaymentSuccess }: Pi
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-mono text-[11px] break-all">
             <div>
-              <span className="text-slate-500 dark:text-slate-400">Username: </span>
-              <span className="font-semibold">@{state.receipt.username}</span>
+              <span className="text-slate-500 dark:text-slate-400">Verification: </span>
+              <span className="font-semibold">Pi Verified Testnet</span>
             </div>
             <div>
               <span className="text-slate-500 dark:text-slate-400">Amount: </span>

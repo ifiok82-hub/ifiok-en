@@ -66,22 +66,24 @@ export interface PiPaymentRecord {
 export function applyPiCors(req: VercelReq, res: VercelRes) {
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
   if (
-    ALLOWED_ORIGINS.has(origin) ||
-    origin.endsWith('.vercel.app') ||
-    origin.endsWith('.pinet.com') ||
-    origin.startsWith('http://localhost:') ||
-    origin.startsWith('http://127.0.0.1:')
+    origin &&
+    (ALLOWED_ORIGINS.has(origin) ||
+      origin.endsWith('.vercel.app') ||
+      origin.endsWith('.pinet.com') ||
+      origin.startsWith('http://localhost:') ||
+      origin.startsWith('http://127.0.0.1:'))
   ) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
   } else {
-    res.setHeader('Access-Control-Allow-Origin', 'https://ifiok-en.vercel.app');
+    res.setHeader('Access-Control-Allow-Origin', '*');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
     'Content-Type, Authorization, x-pi-access-token, x-ifiok-unlock-token'
   );
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
 }
 
 export async function readJsonBody(req: VercelReq): Promise<Record<string, unknown>> {
@@ -359,6 +361,35 @@ export function resolveExpectedCompletionAmount(
     return { ok: true, expectedAmountPi: undefined };
   }
 
+  if (rawOrderType === 'cart') {
+    const rawItems = Array.isArray(payment?.metadata?.items)
+      ? payment?.metadata?.items
+      : Array.isArray(body.items)
+        ? body.items
+        : null;
+    if (rawItems && rawItems.length > 0) {
+      let subtotal = 0;
+      for (const entry of rawItems) {
+        const rec = entry as { id?: unknown; qty?: unknown; quantity?: unknown };
+        const id = Number(rec.id || 0);
+        const qty = Math.max(1, Math.min(20, Math.floor(Number(rec.qty ?? rec.quantity) || 1)));
+        const prod = SEED_MARKET_LISTINGS.find((p) => p.id === id);
+        if (!prod) {
+          return { ok: false, statusCode: 404, error: `Approved marketplace product #${id} not found.` };
+        }
+        subtotal += Number(prod.price_pi) * qty;
+      }
+      const commPct = Number(DEFAULT_PLATFORM_SETTINGS.marketplaceCommissionPct || 5);
+      const subtotalRounded = Number(subtotal.toFixed(4));
+      const totalWithFee = Number((subtotalRounded + (subtotalRounded * commPct) / 100).toFixed(4));
+      if (typeof payment?.amount === 'number' && Math.abs(payment.amount - subtotalRounded) <= 0.0001) {
+        return { ok: true, expectedAmountPi: subtotalRounded };
+      }
+      return { ok: true, expectedAmountPi: totalWithFee };
+    }
+    return { ok: true, expectedAmountPi: undefined };
+  }
+
   const referenceId = Number(payment?.metadata?.referenceId ?? body.referenceId ?? 0);
   const quantity = Math.max(1, Math.min(20, Math.floor(Number(payment?.metadata?.quantity ?? body.quantity) || 1)));
   const planSlug =
@@ -449,6 +480,101 @@ export function validateU2ATestnetPayment(
     return { valid: false, statusCode: 403, error: 'Payment metadata does not belong to IFIOK-EN.' };
   }
   return { valid: true };
+}
+
+export async function verifyPiPaymentCompletedForDownload(params: {
+  paymentId: string;
+  txid: string;
+  productId: number;
+  itemType?: 'product' | 'course';
+}): Promise<{ ok: true; payment: PiPaymentRecord } | { ok: false; statusCode: number; error: string }> {
+  const paymentId = params.paymentId.trim();
+  const txid = params.txid.trim();
+  const productId = Number(params.productId || 0);
+  const itemType = params.itemType === 'course' ? 'course' : 'product';
+
+  if (!paymentId || !txid || !productId) {
+    return { ok: false, statusCode: 400, error: 'paymentId, txid, and productId are required.' };
+  }
+
+  const piKey = getPiApiKey();
+  if (!piKey || piKey.length <= 10) {
+    return { ok: false, statusCode: 500, error: 'PI_API_KEY MISSING IN VERCEL' };
+  }
+
+  const targetItem =
+    itemType === 'course'
+      ? SEED_COURSES.find((c) => c.id === productId)
+      : SEED_MARKET_LISTINGS.find((p) => p.id === productId);
+  if (!targetItem) {
+    return { ok: false, statusCode: 404, error: 'Digital product not found.' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${PI_TESTNET_API_BASE}/payments/${encodeURIComponent(paymentId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Key ${piKey}` },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return { ok: false, statusCode: 403, error: `Pi Testnet payment verification failed (${res.status}).` };
+    }
+
+    const payment = (await res.json().catch(() => ({}))) as PiPaymentRecord;
+    const baseCheck = validateU2ATestnetPayment(payment, paymentId);
+    if (baseCheck.valid === false) {
+      return { ok: false, statusCode: baseCheck.statusCode, error: baseCheck.error };
+    }
+
+    const isCompleted = Boolean(payment.status?.developer_completed);
+    const isTxVerified = Boolean(payment.status?.transaction_verified || payment.transaction?.verified);
+    if (!isCompleted || !isTxVerified) {
+      return { ok: false, statusCode: 403, error: 'Pi Testnet payment is not yet completed and verified.' };
+    }
+
+    if (!payment.transaction?.txid || payment.transaction.txid !== txid) {
+      return { ok: false, statusCode: 403, error: 'Transaction ID (txid) does not match verified Pi payment.' };
+    }
+
+    const meta = payment.metadata || {};
+    const metaOrderType = typeof meta.orderType === 'string' ? meta.orderType.toLowerCase() : '';
+    if (metaOrderType === 'cart' && Array.isArray(meta.items)) {
+      const hasProduct = meta.items.some((entry) => Number((entry as { id?: unknown }).id) === productId);
+      if (!hasProduct) {
+        return { ok: false, statusCode: 403, error: 'Verified Pi cart payment does not include this product.' };
+      }
+      return { ok: true, payment };
+    }
+
+    if (meta.referenceId !== undefined && meta.referenceId !== null && String(meta.referenceId).trim() !== '') {
+      if (Number(meta.referenceId) !== productId) {
+        return { ok: false, statusCode: 403, error: 'Verified Pi payment belongs to a different item.' };
+      }
+    }
+
+    const unitPrice = Number(targetItem.price_pi || 0);
+    if (unitPrice > 0 && typeof payment.amount === 'number') {
+      const qty = Math.max(1, Math.min(20, Math.floor(Number(meta.quantity) || 1)));
+      const subtotal = Number((unitPrice * qty).toFixed(4));
+      const commPct = itemType === 'product' ? Number(DEFAULT_PLATFORM_SETTINGS.marketplaceCommissionPct || 5) : 0;
+      const withFee = Number((subtotal + (subtotal * commPct) / 100).toFixed(4));
+      if (Math.abs(payment.amount - subtotal) > 0.0001 && Math.abs(payment.amount - withFee) > 0.0001) {
+        return { ok: false, statusCode: 403, error: 'Paid amount does not match selected product price.' };
+      }
+    }
+
+    return { ok: true, payment };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 502,
+      error: `Unable to verify Pi Testnet payment: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function buildUnlockedCourseOrProductPdf(

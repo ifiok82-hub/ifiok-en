@@ -57,7 +57,14 @@ import {
   MARKET_SUITES,
   OPPORTUNITY_TYPES,
 } from '../lib/i18n.ts';
-import { getUnlockToken, startPiPaymentFlow } from '../lib/pi.ts';
+import {
+  downloadVerifiedFile,
+  executePiPayment,
+  getPaymentReceipt,
+  getUnlockToken,
+  resolveApiUrl,
+  startPiPaymentFlow,
+} from '../lib/pi.ts';
 import type {
   AcademySubView,
   BusinessProfile,
@@ -185,7 +192,9 @@ export function DivisionsView({
   } | null>(null);
   const [downloadingAsset, setDownloadingAsset] = useState(false);
   const [payingCourseId, setPayingCourseId] = useState<number | null>(null);
+  const [payingProductId, setPayingProductId] = useState<number | null>(null);
   const [payingCartId, setPayingCartId] = useState<number | null>(null);
+  const [receiptTick, setReceiptTick] = useState(0);
   const [cartError, setCartError] = useState<string | null>(null);
   const [payingService, setPayingService] = useState(false);
   const [subMode, setSubMode] = useState<'primary' | 'onboarding'>('primary');
@@ -490,8 +499,9 @@ export function DivisionsView({
   };
 
   const handleAccessUnlocked = async (itemType: 'product' | 'course', itemId: number) => {
-    const unlockToken = getUnlockToken(itemType, itemId);
-    if (!user && !unlockToken) {
+    const receipt = getPaymentReceipt(itemType, itemId);
+    const unlockToken = receipt?.unlockToken || getUnlockToken(itemType, itemId);
+    if (!user && !unlockToken && !receipt) {
       onRequireAuth();
       return;
     }
@@ -526,6 +536,23 @@ export function DivisionsView({
         courseFiles: res.courseFiles,
       });
     } catch (err) {
+      if (receipt && itemType === 'product') {
+        const prod = products.find((p) => p.id === itemId);
+        if (prod) {
+          setUnlockedPreview({
+            itemType: 'product',
+            itemId,
+            title: prod.title,
+            content: `${prod.description}\n\nVerified Pi Testnet Payment (TXID: ${receipt.txid}). Click Download File below to retrieve your digital package.`,
+            unlockedAt: receipt.savedAt,
+            hasFile: true,
+            fileOriginalName: prod.file_original_name || `${prod.title.replace(/\s+/g, '_')}.pdf`,
+            fileFormat: prod.file_format || 'PDF',
+            version: prod.version || '1.0.0',
+          });
+          return;
+        }
+      }
       notify('err', err instanceof Error ? err.message : 'Locked until server confirms Pi payment.');
     }
   };
@@ -537,6 +564,23 @@ export function DivisionsView({
   ) => {
     setDownloadingAsset(true);
     try {
+      const receipt = getPaymentReceipt(itemType, itemId);
+      if (receipt) {
+        const fallbackName =
+          itemType === 'product'
+            ? products.find((p) => p.id === itemId)?.file_original_name
+            : undefined;
+        const downloadedName = await downloadVerifiedFile({
+          paymentId: receipt.paymentId,
+          txid: receipt.txid,
+          productId: itemId,
+          itemType,
+          fallbackFileName: fallbackName ?? undefined,
+        });
+        notify('ok', `Verified download started: ${downloadedName}.`);
+        return;
+      }
+
       const unlockToken = getUnlockToken(itemType, itemId);
       const headers: Record<string, string> = {};
       if (unlockToken) {
@@ -551,7 +595,7 @@ export function DivisionsView({
         }
       );
       const link = document.createElement('a');
-      link.href = res.downloadUrl;
+      link.href = resolveApiUrl(res.downloadUrl);
       link.download = res.fileName || 'ifiok-digital-asset';
       document.body.appendChild(link);
       link.click();
@@ -725,6 +769,38 @@ export function DivisionsView({
     setCartOpen(true);
   };
 
+  const handleDirectBuyProduct = async (product: Product) => {
+    if (payingProductId !== null) return;
+    setPayingProductId(product.id);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await startPiPaymentFlow({
+        orderType: 'product',
+        referenceId: product.id,
+        quantity: 1,
+        itemTitle: product.title,
+        unitPricePi: Number(product.price_pi),
+        signal: controller.signal,
+      });
+      setReceiptTick((v) => v + 1);
+      notify('ok', `${res.message} Tap Download now to save your package.`);
+      loadTab();
+      onRefreshSummary();
+    } catch (err) {
+      const reason =
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Payment timed out after 15 seconds'
+          : err instanceof Error
+            ? err.message
+            : 'Checkout could not complete';
+      notify('err', `Payment failed: ${reason}. Tap to try again.`);
+    } finally {
+      window.clearTimeout(timeoutId);
+      setPayingProductId(null);
+    }
+  };
+
   const handleCheckoutItem = async (item: CartItem) => {
     if (payingCartId !== null) return;
     setCartError(null);
@@ -740,8 +816,55 @@ export function DivisionsView({
         unitPricePi: Number(item.product.price_pi),
         signal: controller.signal,
       });
+      setReceiptTick((v) => v + 1);
       notify('ok', res.message);
       setCart((prev) => prev.filter((c) => c.product.id !== item.product.id));
+      loadTab();
+      onRefreshSummary();
+    } catch (err) {
+      const reason =
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Payment timed out after 15 seconds'
+          : err instanceof Error
+            ? err.message
+            : 'Checkout could not complete';
+      const errMsg = `Payment failed: ${reason}. Tap to try again.`;
+      setCartError(errMsg);
+      notify('err', errMsg);
+    } finally {
+      window.clearTimeout(timeoutId);
+      setPayingCartId(null);
+    }
+  };
+
+  const handleCheckoutAllCart = async () => {
+    if (cart.length === 0 || payingCartId !== null) return;
+    if (cart.length === 1) {
+      await handleCheckoutItem(cart[0]);
+      return;
+    }
+    setCartError(null);
+    setPayingCartId(-1);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const subtotal = cart.reduce((sum, i) => sum + Number(i.product.price_pi) * i.quantity, 0);
+      const totalWithFee = Number((subtotal * 1.05).toFixed(4));
+      const receipt = await executePiPayment({
+        productKey: 'cart',
+        orderType: 'cart',
+        itemTitle: `IFIOK Market Bundle (${cart.length} items)`,
+        orderId: `ifiok-cart-${Date.now()}`,
+        amount: totalWithFee,
+        memo: `IFIOK Market Cart (${cart.length} items)`,
+        metadata: {
+          items: cart.map((i) => ({ id: i.product.id, qty: i.quantity })),
+        },
+        signal: controller.signal,
+      });
+      setReceiptTick((v) => v + 1);
+      notify('ok', `Testnet Pi cart payment verified and completed (TXID ${receipt.txid.slice(0, 12)}...).`);
+      setCart([]);
       loadTab();
       onRefreshSummary();
     } catch (err) {
@@ -1657,32 +1780,54 @@ export function DivisionsView({
                                 </div>
                                 {p.distribution_permission && <div>Rights: {p.distribution_permission}</div>}
                               </div>
-                              {isDigital && (
-                                <div className="flex items-center justify-between pt-1 text-xs">
-                                  <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
-                                    <Lock className="w-3.5 h-3.5" /> Locked until Pi verified
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAccessUnlocked('product', p.id)}
-                                    className="text-purple-700 dark:text-amber-300 hover:underline font-semibold cursor-pointer"
-                                  >
-                                    Access
-                                  </button>
-                                </div>
-                              )}
+                              {isDigital && (() => {
+                                const receipt = getPaymentReceipt('product', p.id);
+                                return (
+                                  <div className="flex items-center justify-between pt-1 text-xs">
+                                    {receipt ? (
+                                      <>
+                                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                                          <Unlock className="w-3.5 h-3.5" /> Unlocked (Pi Verified)
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={downloadingAsset}
+                                          onClick={() => void handleDownloadEntitlementFile('product', p.id)}
+                                          className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 hover:underline font-semibold cursor-pointer disabled:opacity-50"
+                                        >
+                                          <Download className="w-3.5 h-3.5" />
+                                          <span>Download</span>
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
+                                          <Lock className="w-3.5 h-3.5" /> Locked until Pi verified
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleAccessUnlocked('product', p.id)}
+                                          className="text-slate-600 dark:text-slate-300 hover:underline font-medium cursor-pointer"
+                                        >
+                                          Verify Access
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
-                          <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2" data-receipt-tick={receiptTick}>
                             <div>
                               <div className="font-mono font-bold tabular-nums text-slate-950 dark:text-amber-400">{price.primary}</div>
                               {price.reference && <div className="text-[11px] font-mono tabular-nums text-slate-500">{price.reference}</div>}
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => setDetailProduct(p)}
-                                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                               >
                                 Details
                               </button>
@@ -1690,9 +1835,24 @@ export function DivisionsView({
                                 type="button"
                                 disabled={p.stock_qty < 1 || p.availability_status === 'out_of_stock'}
                                 onClick={() => addToCart(p)}
-                                className="px-4 py-2 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-40"
+                                className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-40"
                               >
-                                {p.stock_qty < 1 || p.availability_status === 'out_of_stock' ? 'Out of Stock' : 'Add to Pi Cart'}
+                                + Cart
+                              </button>
+                              <button
+                                type="button"
+                                disabled={p.stock_qty < 1 || p.availability_status === 'out_of_stock' || payingProductId !== null}
+                                onClick={() => void handleDirectBuyProduct(p)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-40"
+                              >
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>
+                                  {p.stock_qty < 1 || p.availability_status === 'out_of_stock'
+                                    ? 'Out of Stock'
+                                    : payingProductId === p.id
+                                      ? 'Processing Pi Payment...'
+                                      : `Buy with ${p.price_pi} Pi`}
+                                </span>
                               </button>
                             </div>
                           </div>
@@ -3120,15 +3280,33 @@ export function DivisionsView({
                       <button
                         type="button"
                         disabled={payingCartId !== null}
-                        onClick={() => handleCheckoutItem(item)}
-                        className="w-full py-2.5 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        onClick={() => void handleCheckoutItem(item)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        {payingCartId === item.product.id
-                          ? 'Processing Pi Payment...'
-                          : `Pay with Pi (${(item.product.price_pi * item.quantity * 1.05).toFixed(2)} π Testnet incl. 5% fee)`}
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>
+                          {payingCartId === item.product.id
+                            ? 'Processing Pi Payment...'
+                            : `Buy with ${(item.product.price_pi * item.quantity * 1.05).toFixed(2)} Pi`}
+                        </span>
                       </button>
                     </div>
                   ))}
+                  {cart.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={payingCartId !== null}
+                      onClick={() => void handleCheckoutAllCart()}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>
+                        {payingCartId === -1
+                          ? 'Processing Pi Payment...'
+                          : `Buy with ${(cart.reduce((s, i) => s + Number(i.product.price_pi) * i.quantity, 0) * 1.05).toFixed(2)} Pi`}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -3214,7 +3392,24 @@ export function DivisionsView({
 
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#081024] mt-10 py-6">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <span>© {new Date().getFullYear()} IFIOK-EN · Contact: ifiok82@gmail.com</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>© {new Date().getFullYear()} IFIOK-EN</span>
+            <span>·</span>
+            <a href="mailto:ifiok82@gmail.com" className="underline hover:text-slate-950 dark:hover:text-white">
+              ifiok82@gmail.com
+            </a>
+            <span>·</span>
+            <a
+              href="https://wa.me/2348033584736"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-slate-950 dark:hover:text-white"
+            >
+              WhatsApp +2348033584736
+            </a>
+            <span>·</span>
+            <span className="font-mono">Build IFIOK-EN-PINET-LINKED</span>
+          </div>
           <div className="flex items-center gap-4">
             <a
               href="/privacy"

@@ -140,12 +140,17 @@ async function handleApprove(req: VercelReq, res: VercelRes) {
   }
 
   const piKey = getPiApiKey();
+  console.log('APPROVE START', {
+    paymentId,
+    keyExists: Boolean(piKey && piKey.length > 10),
+    origin: typeof req.headers.origin === 'string' ? req.headers.origin : '',
+  });
   if (!piKey || piKey.length <= 10) {
-    return sendJson(res, 503, {
+    return sendJson(res, 500, {
       ok: false,
       success: false,
-      piStatus: 503,
-      error: 'PI_NETWORK_API_KEY / PI_API_KEY is not configured on the server.',
+      piStatus: 500,
+      error: 'PI_API_KEY MISSING IN VERCEL',
       details: null,
     });
   }
@@ -255,11 +260,11 @@ async function handleComplete(req: VercelReq, res: VercelRes) {
 
   const piKey = getPiApiKey();
   if (!piKey || piKey.length <= 10) {
-    return sendJson(res, 503, {
+    return sendJson(res, 500, {
       ok: false,
       success: false,
-      piStatus: 503,
-      error: 'PI_NETWORK_API_KEY / PI_API_KEY is not configured on the server.',
+      piStatus: 500,
+      error: 'PI_API_KEY MISSING IN VERCEL',
       details: null,
     });
   }
@@ -461,7 +466,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   applyPiCors(req, res);
 
   if (req.method === 'OPTIONS') {
-    res.statusCode = 204;
+    res.statusCode = 200;
     res.end();
     return;
   }

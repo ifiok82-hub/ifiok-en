@@ -23,7 +23,7 @@ import certFolioImg from '../assets/images/ifiok_academy_folio_1794728475006.jpg
 import professorImg from '../assets/images/ifiok_professor_studio_1794728460558.jpg';
 import commerceCourseImg from '../assets/images/market_digital_commerce_1794641803851.jpg';
 import { apiRequest } from '../lib/api.ts';
-import { getUnlockToken } from '../lib/pi.ts';
+import { downloadVerifiedFile, getPaymentReceipt, getUnlockToken, resolveApiUrl } from '../lib/pi.ts';
 
 function getCourseCoverImage(course: Course): string {
   if (course.image_url) return course.image_url;
@@ -228,6 +228,18 @@ export function GlobalAcademyHub({
 
   const handleDownloadCourseFile = async (courseId: number, storageKey: string) => {
     try {
+      const receipt = getPaymentReceipt('course', courseId);
+      if (receipt) {
+        const downloadedName = await downloadVerifiedFile({
+          paymentId: receipt.paymentId,
+          txid: receipt.txid,
+          productId: courseId,
+          itemType: 'course',
+        });
+        onNotify('ok', `Verified course download started: ${downloadedName}.`);
+        return;
+      }
+
       const unlockToken = getUnlockToken('course', courseId);
       const headers: Record<string, string> = {};
       if (unlockToken) {
@@ -242,7 +254,7 @@ export function GlobalAcademyHub({
         }
       );
       const a = document.createElement('a');
-      a.href = res.downloadUrl;
+      a.href = resolveApiUrl(res.downloadUrl);
       a.download = res.fileName || 'course-material';
       document.body.appendChild(a);
       a.click();
@@ -559,15 +571,18 @@ export function GlobalAcademyHub({
                           type="button"
                           disabled={payingCourseId === c.id}
                           onClick={() => onEnrolCourse(c)}
-                          className="px-3.5 py-2 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
                         >
-                          {payingCourseId === c.id
-                            ? c.price_pi === 0
-                              ? 'Enrolling...'
-                              : 'Processing Pi...'
-                            : c.price_pi === 0
-                              ? 'Enrol Free'
-                              : 'PAY WITH PI'}
+                          {c.price_pi > 0 && <Lock className="w-3.5 h-3.5" />}
+                          <span>
+                            {payingCourseId === c.id
+                              ? c.price_pi === 0
+                                ? 'Enrolling...'
+                                : 'Processing Pi...'
+                              : c.price_pi === 0
+                                ? 'Enrol Free'
+                                : `Buy with ${c.price_pi} Pi`}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -862,11 +877,14 @@ export function GlobalAcademyHub({
                         type="button"
                         disabled={payingCourseId === classroom.course.id}
                         onClick={() => onEnrolCourse(classroom.course)}
-                        className="px-4 py-2 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0E1A36] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        {payingCourseId === classroom.course.id
-                          ? 'Processing Pi...'
-                          : `PAY WITH PI (${classroom.course.price_pi} π)`}
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>
+                          {payingCourseId === classroom.course.id
+                            ? 'Processing Pi...'
+                            : `Buy with ${classroom.course.price_pi} Pi`}
+                        </span>
                       </button>
                     </div>
                   )}

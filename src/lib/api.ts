@@ -1,3 +1,15 @@
+export const API_BASE = 'https://ifiok-en.vercel.app/api';
+
+export function resolveApiUrl(url: string): string {
+  if (url.startsWith('/api/')) {
+    return `${API_BASE}${url.slice(4)}`;
+  }
+  if (url === '/api') {
+    return API_BASE;
+  }
+  return url;
+}
+
 function getStoredPiHeaders(): Record<string, string> {
   if (typeof window === 'undefined') return {};
   const out: Record<string, string> = {};
@@ -25,8 +37,9 @@ function getStoredPiHeaders(): Record<string, string> {
 }
 
 export async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const isSameOriginApi = url.startsWith('/api/');
-  const piHeaders = isSameOriginApi ? getStoredPiHeaders() : {};
+  const targetUrl = resolveApiUrl(url);
+  const isVercelApi = url.startsWith('/api') || targetUrl.startsWith(API_BASE);
+  const piHeaders = isVercelApi ? getStoredPiHeaders() : {};
   const headers: Record<string, string> = {
     ...piHeaders,
     ...(options.headers as Record<string, string> | undefined),
@@ -35,10 +48,13 @@ export async function apiRequest<T>(url: string, options: RequestInit = {}): Pro
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(url, {
+  const isSameOrigin =
+    typeof window !== 'undefined' && targetUrl.startsWith(window.location.origin);
+
+  const res = await fetch(targetUrl, {
     ...options,
     headers,
-    credentials: 'include',
+    credentials: isSameOrigin ? 'include' : 'omit',
   });
 
   const text = await res.text();

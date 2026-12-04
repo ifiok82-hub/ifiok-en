@@ -1,0 +1,157 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 3968 >>
+stream
+BT
+/F2 15 Tf 1 0 0 1 52 744 Tm (IFIOK Computer Skills Guide   Everyday Digital Productivity & Security) Tj
+/F1 9 Tf 1 0 0 1 52 724 Tm (IFIOK DIGITAL Official Publishing   Desktop, Spreadsheets & Cyber Hygiene) Tj
+/F1 9 Tf 1 0 0 1 52 711 Tm (Author / Publisher: IFIOK DIGITAL Technical Education Team \(ifiok82@gmail.com\) | Version Date: 2026-11-18) Tj
+/F1 9 Tf 1 0 0 1 52 698 Tm (Rights & License: Original IFIOK-EN Digital Product License   Single-Buyer Educational & Office Use) Tj
+/F2 11 Tf 1 0 0 1 52 671 Tm (1. Clean File Management & Backup Discipline) Tj
+/F1 10 Tf 1 0 0 1 52 655 Tm (Disorganized folders cost hours every month and increase accidental file deletion) Tj
+/F1 10 Tf 1 0 0 1 52 641 Tm (risk.) Tj
+/F1 10 Tf 1 0 0 1 52 627 Tm (- Adopt ISO date-first naming: YYYY-MM-DD_project-name_v1.pdf keeps files sorted) Tj
+/F1 10 Tf 1 0 0 1 52 613 Tm (chronologically without guesswork.) Tj
+/F1 10 Tf 1 0 0 1 52 599 Tm (- Separate Working Drafts, Approved Finals, and Archive folders inside one Documents) Tj
+/F1 10 Tf 1 0 0 1 52 585 Tm (root directory.) Tj
+/F1 10 Tf 1 0 0 1 52 571 Tm (- Apply the 3-2-1 Backup Rule: Maintain 3 copies of critical work across 2 distinct) Tj
+/F1 10 Tf 1 0 0 1 52 557 Tm (media types with 1 copy stored off-site or encrypted in cloud storage.) Tj
+/F1 10 Tf 1 0 0 1 52 543 Tm (- Always verify file extensions \(.pdf, .docx, .xlsx, .zip\) before opening attachments) Tj
+/F1 10 Tf 1 0 0 1 52 529 Tm (from unknown senders.) Tj
+/F1 10 Tf 1 0 0 1 52 515 Tm (- Compress archives cleanly into standard ZIP containers rather than proprietary) Tj
+/F1 10 Tf 1 0 0 1 52 501 Tm (formats when sharing across Windows, macOS, and Android.) Tj
+/F2 11 Tf 1 0 0 1 52 473 Tm (2. Essential Keyboard Shortcuts \(Windows, macOS & Browsers\)) Tj
+/F1 10 Tf 1 0 0 1 52 457 Tm (Mastering 12 core shortcuts cuts daily mouse travel by over 40%.) Tj
+/F1 10 Tf 1 0 0 1 52 443 Tm (- Copy / Cut / Paste: Ctrl+C / Ctrl+X / Ctrl+V \(macOS: Cmd+C / Cmd+X / Cmd+V\).) Tj
+/F1 10 Tf 1 0 0 1 52 429 Tm (- Paste Plain Text without messy formatting: Ctrl+Shift+V \(macOS: Cmd+Option+Shift+V\).) Tj
+/F1 10 Tf 1 0 0 1 52 415 Tm (- Undo / Redo: Ctrl+Z / Ctrl+Y \(macOS: Cmd+Z / Cmd+Shift+Z\).) Tj
+/F1 10 Tf 1 0 0 1 52 401 Tm (- Find inside document or webpage: Ctrl+F \(macOS: Cmd+F\).) Tj
+/F1 10 Tf 1 0 0 1 52 387 Tm (- Reopen accidentally closed browser tab: Ctrl+Shift+T \(macOS: Cmd+Shift+T\).) Tj
+/F1 10 Tf 1 0 0 1 52 373 Tm (- Jump directly to browser address bar: Ctrl+L \(macOS: Cmd+L\).) Tj
+/F1 10 Tf 1 0 0 1 52 359 Tm (- Switch rapidly between open applications: Alt+Tab \(Windows\) / Cmd+Tab \(macOS\).) Tj
+/F1 10 Tf 1 0 0 1 52 345 Tm (- Lock workstation immediately when stepping away: Win+L \(Windows\) or Ctrl+Cmd+Q) Tj
+/F1 10 Tf 1 0 0 1 52 331 Tm (\(macOS\).) Tj
+/F2 11 Tf 1 0 0 1 52 303 Tm (3. Word Processing & Professional Document Formatting) Tj
+/F1 10 Tf 1 0 0 1 52 287 Tm (Well-formatted reports read cleanly on both screens and printed handouts:) Tj
+/F1 10 Tf 1 0 0 1 52 273 Tm (- Use semantic Heading 1 / Heading 2 styles rather than manual bolding so automated) Tj
+/F1 10 Tf 1 0 0 1 52 259 Tm (Tables of Contents update automatically.) Tj
+/F1 10 Tf 1 0 0 1 52 245 Tm (- Keep body font sizes between 10.5pt and 12pt with 1.15 to 1.35 line spacing and) Tj
+/F1 10 Tf 1 0 0 1 52 231 Tm (consistent margins \(0.75 to 1.0 inch\).) Tj
+/F1 10 Tf 1 0 0 1 52 217 Tm (- Export final client deliverables as PDF rather than editable DOC/DOCX whenever) Tj
+/F1 10 Tf 1 0 0 1 52 203 Tm (layout consistency matters.) Tj
+/F1 10 Tf 1 0 0 1 52 189 Tm (- Inspect page breaks in Print Preview before sending invoices, contracts, or academic) Tj
+/F1 10 Tf 1 0 0 1 52 175 Tm (assignments.) Tj
+/F2 11 Tf 1 0 0 1 52 147 Tm (4. Spreadsheet Formulas Every Operator Must Know) Tj
+/F1 10 Tf 1 0 0 1 52 131 Tm (Compatible across Microsoft Excel, LibreOffice Calc, and Google Sheets:) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 1 of 3) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 3780 >>
+stream
+BT
+/F1 10 Tf 1 0 0 1 52 744 Tm (- =SUM\(B2:B30\): Totals a vertical column of sales or expense values reliably.) Tj
+/F1 10 Tf 1 0 0 1 52 730 Tm (- =AVERAGE\(C2:C30\): Calculates the arithmetic mean across populated cells.) Tj
+/F1 10 Tf 1 0 0 1 52 716 Tm (- =COUNTIF\(D2:D50, "Paid"\): Counts rows matching a specific status label for) Tj
+/F1 10 Tf 1 0 0 1 52 702 Tm (reconciliation.) Tj
+/F1 10 Tf 1 0 0 1 52 688 Tm (- =SUMIF\(C2:C50, "Software", E2:E50\): Sums amounts belonging strictly to a named cost) Tj
+/F1 10 Tf 1 0 0 1 52 674 Tm (category.) Tj
+/F1 10 Tf 1 0 0 1 52 660 Tm (- =IF\(E2>=F2, "On Target", "Review"\): Automates variance checks across budget) Tj
+/F1 10 Tf 1 0 0 1 52 646 Tm (worksheets.) Tj
+/F1 10 Tf 1 0 0 1 52 632 Tm (- =ROUND\(B2*0.05, 4\): Avoids floating-point rounding drift in financial ledgers.) Tj
+/F1 10 Tf 1 0 0 1 52 618 Tm (- Freeze top header rows \(View -> Freeze Top Row\) before sorting or filtering large) Tj
+/F1 10 Tf 1 0 0 1 52 604 Tm (tables to prevent header corruption.) Tj
+/F2 11 Tf 1 0 0 1 52 576 Tm (5. Cloud Hygiene, Updates & Device Maintenance) Tj
+/F1 10 Tf 1 0 0 1 52 560 Tm (- Enable automatic OS and browser security patches so known vulnerabilities close) Tj
+/F1 10 Tf 1 0 0 1 52 546 Tm (immediately.) Tj
+/F1 10 Tf 1 0 0 1 52 532 Tm (- Review browser extensions quarterly and uninstall unused add-ons with broad) Tj
+/F1 10 Tf 1 0 0 1 52 518 Tm (page-read permissions.) Tj
+/F1 10 Tf 1 0 0 1 52 504 Tm (- Sign out of shared computers cleanly and avoid saving personal passwords inside) Tj
+/F1 10 Tf 1 0 0 1 52 490 Tm (public browser profiles.) Tj
+/F1 10 Tf 1 0 0 1 52 476 Tm (- Verify available storage remains above 15% free capacity so updates and swaps run) Tj
+/F1 10 Tf 1 0 0 1 52 462 Tm (smoothly.) Tj
+/F2 11 Tf 1 0 0 1 52 434 Tm (6. Password Hygiene, MFA & Phishing Defense Manual) Tj
+/F1 10 Tf 1 0 0 1 52 418 Tm (Most account compromises occur through credential reuse or deceptive links rather than) Tj
+/F1 10 Tf 1 0 0 1 52 404 Tm (technical software exploits.) Tj
+/F1 10 Tf 1 0 0 1 52 390 Tm (- Never reuse passwords between banking, email, cloud accounts, and community tools;) Tj
+/F1 10 Tf 1 0 0 1 52 376 Tm (generate unique 14+ character passphrases in a reputable password manager.) Tj
+/F1 10 Tf 1 0 0 1 52 362 Tm (- Enable app-based Two-Factor Authentication \(TOTP MFA\) wherever offered rather than) Tj
+/F1 10 Tf 1 0 0 1 52 348 Tm (relying solely on SMS codes.) Tj
+/F1 10 Tf 1 0 0 1 52 334 Tm (- Inspect the full sender domain and destination URL carefully before entering) Tj
+/F1 10 Tf 1 0 0 1 52 320 Tm (credentials; verify HTTPS padlock and exact hostname spelling.) Tj
+/F1 10 Tf 1 0 0 1 52 306 Tm (- Never share wallet recovery passphrases or one-time verification codes with anyone) Tj
+/F1 10 Tf 1 0 0 1 52 292 Tm (claiming to be technical support.) Tj
+/F1 10 Tf 1 0 0 1 52 278 Tm (- Official IFIOK-EN Support Channels: Email ifiok82@gmail.com | WhatsApp) Tj
+/F1 10 Tf 1 0 0 1 52 264 Tm (+2348033584736.) Tj
+/F2 11 Tf 1 0 0 1 52 236 Tm (7. Browser Security, Privacy Controls & Safe Downloads) Tj
+/F1 10 Tf 1 0 0 1 52 220 Tm (Modern web browsers serve as your primary workplace cockpit; hardening defaults takes) Tj
+/F1 10 Tf 1 0 0 1 52 206 Tm (under five minutes.) Tj
+/F1 10 Tf 1 0 0 1 52 192 Tm (- Enable Safe Browsing protection and block automatic downloads from untrusted popup) Tj
+/F1 10 Tf 1 0 0 1 52 178 Tm (windows.) Tj
+/F1 10 Tf 1 0 0 1 52 164 Tm (- Verify file origin and MIME extensions before opening ZIP archives or macro-enabled) Tj
+/F1 10 Tf 1 0 0 1 52 150 Tm (office documents.) Tj
+/F1 10 Tf 1 0 0 1 52 136 Tm (- Clear stale site cookies cleanly when troubleshooting cross-domain login sessions on) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 2 of 3) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 1077 >>
+stream
+BT
+/F1 10 Tf 1 0 0 1 52 744 Tm (public portals.) Tj
+/F1 10 Tf 1 0 0 1 52 730 Tm (- Keep browser profiles separated between personal email/wallets and team) Tj
+/F1 10 Tf 1 0 0 1 52 716 Tm (administration portals.) Tj
+/F2 11 Tf 1 0 0 1 52 688 Tm (8. Weekly Digital Maintenance & Recovery Drill) Tj
+/F1 10 Tf 1 0 0 1 52 672 Tm (- Monday: Confirm cloud sync folders finished uploading critical documents without) Tj
+/F1 10 Tf 1 0 0 1 52 658 Tm (conflict duplicates.) Tj
+/F1 10 Tf 1 0 0 1 52 644 Tm (- Wednesday: Check OS and browser patch status and restart devices carrying pending) Tj
+/F1 10 Tf 1 0 0 1 52 630 Tm (security updates.) Tj
+/F1 10 Tf 1 0 0 1 52 616 Tm (- Friday: Export weekly invoices/spreadsheets to encrypted backup media under) Tj
+/F1 10 Tf 1 0 0 1 52 602 Tm (YYYY-MM-DD naming.) Tj
+/F1 10 Tf 1 0 0 1 52 588 Tm (- Quarterly: Perform a 10-minute restore test verifying backed-up ZIP/PDF/XLSX files) Tj
+/F1 10 Tf 1 0 0 1 52 574 Tm (open cleanly on a secondary device.) Tj
+/F1 8 Tf 1 0 0 1 52 30 Tm (IFIOK-EN Verified Educational / Digital Asset   Page 3 of 3) Tj
+ET
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000000408 00000 n 
+0000004428 00000 n 
+0000004564 00000 n 
+0000008396 00000 n 
+0000008533 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+9663
+%%EOF
